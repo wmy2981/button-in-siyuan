@@ -176,7 +176,7 @@ src/
   旋转、分屏）才重算，不在打开过程中跟着 `visualViewport` 的每个事件写。容器常驻 `bis-bottom-sheet` 的
   `will-change: transform` 预热图层。
   下拉关闭的阈值与宿主相同（120px / 面板高度的 1/4 / 0.6px/ms）；抓手只用于下拉关闭，不接管宿主那份
-  「拖抓手改高度」，面板高度由调用方决定。这一整套 web 端复现不出来（`npm run check` 与浏览器验证都证明
+  「拖抓手改高度」，面板高度由调用方决定。这一整套 web 端复现不出来（`pnpm run check` 与浏览器验证都证明
   不了），只能由维护者在移动端 App 上复测。
 * **App 里压着满屏窗口再开对话框会卡死（安全模式）**：满屏对话框（管理窗口、JavaScript 文件页）还挂在
   屏幕上时新建第二个对话框，App 的 WebView 会整帧卡死并重载前端。真机现象很具体：插件的 JS 38ms 就跑完
@@ -318,17 +318,17 @@ src/
 
 ## 测试
 
-* `npm test` 跑 `tests/` 下的 vitest 单元测试（jsdom 环境）。`vitest.config.mts` 把 `siyuan` 指到
+* `pnpm test` 跑 `tests/` 下的 vitest 单元测试（jsdom 环境）。`vitest.config.mts` 把 `siyuan` 指到
   `tests/mocks/siyuan.ts`，宿主对象、内核接口与对话框都有可控替身，测试不会启动思源、也不碰本机工作区。
 * 测试文件按 `src/` 模块一一对应（一模块一个同名 `tests/<模块>.test.ts`，`tests/` 本身平铺，
-  不跟随 `src/` 的分层目录）；`npm run typecheck:tests` 用 `tsconfig.tests.json` 单独检查测试类型
+  不跟随 `src/` 的分层目录）；`pnpm run typecheck:tests` 用 `tsconfig.tests.json` 单独检查测试类型
   （`tsconfig.json` 仍只覆盖 `src/`，打包与插件类型不受影响）。
-* CI 的 `test` job 跑 `npm test`；`check` job 的 `npm run check` 还包含测试类型检查与打包构建。
+* CI 的 `test` job 跑 `pnpm test`；`check` job 的 `pnpm run check` 还包含测试类型检查与打包构建。
 
 ## 构建产物与发布
 
-* 构建用 Vite，配置在 `vite.config.mts`：`npm run dev` 是 watch 构建，写仓库根的 `index.js` / `index.css` /
-  `i18n/`；`npm run build` 写 `dist/`，再由 `scripts/pack.mjs` 压成 `package.zip`（zip 内是扁平布局，
+* 构建用 Vite，配置在 `vite.config.mts`：`pnpm run dev` 是 watch 构建，写仓库根的 `index.js` / `index.css` /
+  `i18n/`；`pnpm run build` 写 `dist/`，再由 `scripts/pack.mjs` 压成 `package.zip`（zip 内是扁平布局，
   manifest、`index.js` 都在根）。`siyuan` 恒为 external、输出恒为 CommonJS。
 * 集市图片的图源是手绘的 `assets/icon.svg` 与 `assets/preview.html`，改完必须重跑渲染脚本：`icon.png` 由
   `render-icon.mjs` 栅格化；`preview.html` 的编辑器部分由 `snapshot-editor.mjs` 真挂载一次 CodeMirror 抓回

@@ -6,7 +6,7 @@
 // （行号位置、缩进、配色都来自同一份样式），改了 src/editor/codeEditor.ts 之后重跑本脚本即可。
 //
 // 用法：node scripts/snapshot-editor.mjs
-// 依赖：playwright（首次需 npx playwright install chromium）、esbuild（随 esbuild-loader 安装）。
+// 依赖：playwright（首次需 pnpm exec playwright install chromium）、esbuild。
 import {build} from "esbuild";
 import fs from "node:fs";
 import os from "node:os";

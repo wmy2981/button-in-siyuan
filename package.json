@@ -9,7 +9,7 @@
     "typecheck:tests": "tsc -p tsconfig.tests.json",
     "test": "vitest run",
     "test:watch": "vitest",
-    "check": "node scripts/check-i18n.mjs && node scripts/check-docs.mjs && npm run typecheck && npm run typecheck:tests && npm run build"
+    "check": "node scripts/check-i18n.mjs && node scripts/check-docs.mjs && pnpm run typecheck && pnpm run typecheck:tests && pnpm run build"
   },
   "keywords": [
     "siyuan",

@@ -5,7 +5,7 @@
 // 4. 两份文档都带着官方 API 文档链接的版本占位符（常量取自 src/core/siyuanRef.ts，避免两边各写一份字面量）
 //
 // 文档是内嵌进插件里的，用户会照着抄；示例写错、接口表漏项或链接钉不到本机版本都在这里拦住。
-// 用法：node scripts/check-docs.mjs（已挂在 npm run check 上）
+// 用法：node scripts/check-docs.mjs（已挂在 pnpm run check 上）
 import {build} from "esbuild";
 import fs from "node:fs";
 import os from "node:os";

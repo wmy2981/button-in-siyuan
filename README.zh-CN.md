@@ -109,9 +109,9 @@
 ## 开发
 
 ```bash
-npm install          # 需要 Node.js 20+
-npm run check        # i18n 键校验 + tsc --noEmit + 打包构建
-npm run build        # 产出 dist/ 与 package.zip
+pnpm install         # 需要 Node.js 24+
+pnpm run check       # i18n 键校验 + tsc --noEmit + 打包构建
+pnpm run build       # 产出 dist/ 与 package.zip
 ```
 
 ## 许可证
