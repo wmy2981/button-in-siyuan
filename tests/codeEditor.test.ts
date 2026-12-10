@@ -141,4 +141,29 @@ describe("createCodeEditor", () => {
         view.style.height = "240px";
         await vi.waitFor(() => expect(editor.element.classList.contains("bis-code--manual")).toBe(true));
     });
+
+    it("enables auto-resize mode on mobile without manual corner drag and disconnects observer on destroy", () => {
+        const observe = vi.fn();
+        const disconnect = vi.fn();
+        let resizeCallback: ResizeObserverCallback | undefined;
+        class FakeResizeObserver {
+            constructor(callback: ResizeObserverCallback) {
+                resizeCallback = callback;
+            }
+            observe = observe;
+            unobserve = vi.fn();
+            disconnect = disconnect;
+        }
+        vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+
+        const editor = createCodeEditor({value: "const a = 1;", autoResize: true});
+        document.body.append(editor.element);
+        expect(editor.element.classList.contains("bis-code--auto")).toBe(true);
+        expect(editor.element.querySelector(".bis-code__corner")).toBeNull();
+        expect(observe).toHaveBeenCalledWith(editor.element);
+        expect(() => resizeCallback?.([], {} as ResizeObserver)).not.toThrow();
+
+        editor.destroy?.();
+        expect(disconnect).toHaveBeenCalled();
+    });
 });

@@ -1,9 +1,8 @@
 import {describe, expect, it, vi} from "vitest";
 import {TOPBAR_DIR, loadTopBarActions, openTopBarManager, openTopBarMenu, removeTopBarAction, writeTopBarAction} from "../src/ui/managers/topBar";
 import {openButtonBlockEditor} from "../src/ui/dialogs/editDialog";
-import {Dialog, fetchSyncPost, Menu, platformUtils, showMessage} from "./mocks/siyuan";
+import {fetchSyncPost, Menu, openMobileSheetDialog, platformUtils, setNativeMobileSheetSupported, showMessage} from "./mocks/siyuan";
 import {makeConfig, makeContext, readFileText, textResponse} from "./helpers";
-import {setMobileSafeMode} from "../src/ui/safeMode";
 
 // 管理器只通过这个入口开编辑窗口，换成替身就能看到它拿到的初始表单值
 vi.mock("../src/ui/dialogs/editDialog", () => ({openButtonBlockEditor: vi.fn()}));
@@ -255,32 +254,6 @@ describe("openTopBarManager", () => {
         }));
     });
 
-    it("hides itself while the quick action editor is open when the safe mode is on", async () => {
-        setMobileSafeMode(true);
-        fetchSyncPost.mockResolvedValue({code: 0, data: [{name: "a.json"}]});
-        mockFiles({[topBarPath("a.json")]: configJson({text: "Quick"})});
-        openTopBarManager(makeContext({isMobile: true}));
-        await waitForRows();
-        const managerElement = Dialog.instances.at(-1)?.element as HTMLElement;
-        document.querySelector<HTMLElement>(".bis-manager__row")?.click();
-        document.querySelector<HTMLElement>(".bis-manager__actions button")?.click();
-        expect(managerElement.style.display).toBe("none");
-        const {onClosed} = vi.mocked(openButtonBlockEditor).mock.calls.at(-1)?.[1] as {onClosed?: () => void};
-        onClosed?.();
-        expect(managerElement.style.display).toBe("");
-    });
-
-    it("keeps the quick action manager visible unless the safe mode is on", async () => {
-        fetchSyncPost.mockResolvedValue({code: 0, data: [{name: "a.json"}]});
-        mockFiles({[topBarPath("a.json")]: configJson({text: "Quick"})});
-        openTopBarManager(makeContext({isMobile: true}));
-        await waitForRows();
-        const managerElement = Dialog.instances.at(-1)?.element as HTMLElement;
-        document.querySelector<HTMLElement>(".bis-manager__row")?.click();
-        document.querySelector<HTMLElement>(".bis-manager__actions button")?.click();
-        expect(managerElement.style.display).toBe("");
-    });
-
     it("shows the empty hint and the count", async () => {
         fetchSyncPost.mockResolvedValue({code: 0, data: []});
         openTopBarManager(makeContext());
@@ -316,10 +289,18 @@ describe("openTopBarManager", () => {
         expect(document.querySelector(".bis-manager__action-title")?.textContent).toBe("Quick");
     });
 
-    it("goes fullscreen on mobile", async () => {
+    it("uses an expanded native sheet on mobile and falls back to fullscreen dialog on older hosts", async () => {
         fetchSyncPost.mockResolvedValue({code: 0, data: []});
         openTopBarManager(makeContext({isMobile: true}));
-        expect(document.querySelector(".b3-dialog__container")?.classList.contains("bis-dialog-fullscreen")).toBe(true);
+        expect(openMobileSheetDialog).toHaveBeenCalledWith(expect.objectContaining({
+            mobileSheet: {initiallyExpanded: true},
+        }));
+        expect(document.querySelector(".b3-dialog__container")?.classList.contains("bis-dialog-fullscreen")).toBe(false);
+
+        setNativeMobileSheetSupported(false);
+        openTopBarManager(makeContext({isMobile: true}));
+        const containers = document.querySelectorAll(".b3-dialog__container");
+        expect(containers[containers.length - 1]?.classList.contains("bis-dialog-fullscreen")).toBe(true);
     });
 
     it("shows a message when the list cannot be loaded", async () => {

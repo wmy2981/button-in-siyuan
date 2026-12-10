@@ -33,7 +33,7 @@ export const confirmDanger = (context: IContext, options: IConfirmDangerOptions,
     <div class="fn__space"></div>
     <button class="b3-button b3-button--remove" data-bis="confirm">${options.confirm}</button>
 </div>`,
-    });
+    }, {isMobile: context.isMobile});
     // 正文可能是脚本路径这类用户数据，走 textContent 而不是拼进 HTML
     const tipElement = dialog.element.querySelector<HTMLElement>('[data-bis="tip"]');
     if (tipElement) {

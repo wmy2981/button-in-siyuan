@@ -1,9 +1,8 @@
 import {describe, expect, it, vi} from "vitest";
 import {describeButtonAction, openButtonBlockManager} from "../src/ui/managers/buttonManager";
 import {serializeButtonConfig} from "../src/button/buttonBlock";
-import {Dialog, fetchSyncPost, platformUtils, showMessage} from "./mocks/siyuan";
+import {fetchSyncPost, openMobileSheetDialog, platformUtils, setNativeMobileSheetSupported, showMessage} from "./mocks/siyuan";
 import {makeConfig, makeContext} from "./helpers";
-import {setMobileSafeMode} from "../src/ui/safeMode";
 
 vi.mock("../src/ui/dialogs/editDialog", () => ({openButtonBlockEditor: vi.fn()}));
 
@@ -249,36 +248,6 @@ describe("openButtonBlockManager", () => {
         }));
     });
 
-    it("keeps the manager visible on mobile unless the safe mode is on", async () => {
-        fetchSyncPost.mockResolvedValue({code: 0, data: [row({id: "a", content: configOf({text: "Alpha"})})]});
-        openButtonBlockManager(makeContext({isMobile: true}));
-        await waitForRows(1);
-        const managerElement = Dialog.instances.at(-1)?.element as HTMLElement;
-        document.querySelector<HTMLElement>(".bis-manager__row")?.click();
-        document.querySelector<HTMLElement>(".bis-manager__actions button")?.click();
-        // 安全模式默认关闭：行为与以前一致，管理窗口留在原地（issue #43）
-        expect(managerElement.style.display).toBe("");
-    });
-
-    it("hides itself while the editor is open when the safe mode is on", async () => {
-        setMobileSafeMode(true);
-        fetchSyncPost.mockResolvedValue({code: 0, data: [row({id: "a", content: configOf({text: "Alpha"})})]});
-        openButtonBlockManager(makeContext({isMobile: true}));
-        await waitForRows(1);
-        const managerElement = Dialog.instances.at(-1)?.element as HTMLElement;
-        expect(managerElement.style.display).toBe("");
-        document.querySelector<HTMLElement>(".bis-manager__row")?.click();
-        document.querySelector<HTMLElement>(".bis-manager__actions button")?.click();
-
-        // App 里压着满屏管理窗口再建对话框会把 WebView 卡死，安全模式把它摘出渲染树
-        expect(managerElement.style.display).toBe("none");
-        const {openButtonBlockEditor} = await import("../src/ui/dialogs/editDialog");
-        const {onClosed} = vi.mocked(openButtonBlockEditor).mock.calls.at(-1)?.[1] as {onClosed?: () => void};
-        onClosed?.();
-        expect(managerElement.style.display).toBe("");
-        await vi.waitFor(() => expect(document.querySelector(".bis-manager__chip")?.textContent).toBe("Alpha"));
-    });
-
     it("closes itself and the settings panel before locating the block", async () => {
         fetchSyncPost.mockResolvedValue({code: 0, data: [row({id: "a"})]});
         const onLocate = vi.fn();
@@ -306,10 +275,18 @@ describe("openButtonBlockManager", () => {
         expect(document.querySelector(".bis-manager__status")?.textContent).toBe("0 managerCount");
     });
 
-    it("goes fullscreen on mobile", async () => {
+    it("uses an expanded native sheet on mobile and falls back to fullscreen dialog on older hosts", async () => {
         fetchSyncPost.mockResolvedValue({code: 0, data: []});
         openButtonBlockManager(makeContext({isMobile: true}));
-        expect(document.querySelector(".b3-dialog__container")?.classList.contains("bis-dialog-fullscreen")).toBe(true);
+        expect(openMobileSheetDialog).toHaveBeenCalledWith(expect.objectContaining({
+            mobileSheet: {initiallyExpanded: true},
+        }));
+        expect(document.querySelector(".b3-dialog__container")?.classList.contains("bis-dialog-fullscreen")).toBe(false);
+
+        setNativeMobileSheetSupported(false);
+        openButtonBlockManager(makeContext({isMobile: true}));
+        const containers = document.querySelectorAll(".b3-dialog__container");
+        expect(containers[containers.length - 1]?.classList.contains("bis-dialog-fullscreen")).toBe(true);
     });
 
     it("closes from the close button", async () => {

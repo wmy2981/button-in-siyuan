@@ -1,6 +1,6 @@
 import {fetchSyncPost, Menu, showMessage} from "siyuan";
 import type {APIFormData, IMenu, PutFileRequestInput} from "siyuan";
-import {createDialog, hideWhileOpening, makeFullscreenDialog} from "../dialog";
+import {createDialog} from "../dialog";
 import type {IButtonConfig} from "../../button/buttonBlock";
 import {DEFAULT_BUTTON_ICON, parseButtonConfig, runAction} from "../../button/buttonBlock";
 import {describeButtonAction} from "./buttonManager";
@@ -8,7 +8,6 @@ import type {IContext} from "../../core/context";
 import {openButtonBlockEditor} from "../dialogs/editDialog";
 import {createIconElement} from "../dialogs/icon";
 import {createLogger} from "../../core/logger";
-import {getMobileSafeMode} from "../safeMode";
 import {PLUGIN_STORAGE_DIR} from "../../core/pluginPaths";
 
 const log = createLogger("topBar");
@@ -232,10 +231,7 @@ export const openTopBarManager = (context: IContext) => {
 <div class="b3-dialog__action">
     <button class="b3-button b3-button--cancel" data-bis="close">${i18n.close}</button>
 </div>`,
-    });
-    if (context.isMobile) {
-        makeFullscreenDialog(dialog);
-    }
+    }, {isMobile: context.isMobile, fallbackFullscreen: true});
     const field = <T extends HTMLElement>(type: string) => {
         const element = dialog.element.querySelector<T>(`[data-bis="${type}"]`);
         if (!element) {
@@ -293,7 +289,7 @@ export const openTopBarManager = (context: IContext) => {
     };
 
     const openEditor = (action?: ITopBarAction) => {
-        const open = () => openButtonBlockEditor(context, {
+        openButtonBlockEditor(context, {
             blockID: "",
             // 新建时给一个默认图标：空图标在菜单里只显示文本，用户往往还要再点一次选图标
             config: action?.config || {text: i18n.topBarDefaultText, icon: DEFAULT_BUTTON_ICON},
@@ -325,18 +321,8 @@ export const openTopBarManager = (context: IContext) => {
                 }
             } : undefined,
             onRun: (config) => runTopBarAction(context, config),
-            onClosed: () => {
-                // 安全模式下编辑窗口关掉之后管理窗口再露出来（见 dialog.ts）
-                dialog.element.style.display = "";
-                void reload();
-            },
+            onClosed: () => void reload(),
         });
-        if (context.isMobile && getMobileSafeMode()) {
-            // App 里下层还挂着这个满屏窗口时再建对话框会把 WebView 卡死并重载前端（issue #43）
-            hideWhileOpening(dialog.element, open);
-        } else {
-            open();
-        }
     };
 
     const render = () => {

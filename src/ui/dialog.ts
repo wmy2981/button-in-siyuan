@@ -1,46 +1,98 @@
+import * as siyuan from "siyuan";
 import {Dialog} from "siyuan";
+import {useBottomSheet} from "./bottomSheet";
 
 /** 入场动画的最长时钟：宿主 50ms 后才加 `b3-dialog--open`，过渡本身 150ms，留足余量。 */
 const WARM_HOLD_MS = 400;
 
+/** 思源原生移动端抽屉关闭原因（siyuan-note/siyuan#21987）。 */
+export type TDialogCloseReason = "confirm" | "cancel" | "scrim" | "drag" | "back" | "escape" | "programmatic";
+
+/** 思源原生移动端抽屉选项（`openMobileSheetDialog` 的 `mobileSheet` 字段）。 */
+export interface IMobileSheetOptions {
+    /** 初次打开时展开至可用高度，默认按内容和共享高度上限布局。 */
+    initiallyExpanded?: boolean;
+    /** 仅在移动端抽屉关闭前调用。返回或兑现为 false，或抛出错误时保留抽屉。 */
+    beforeClose?: (reason: TDialogCloseReason) => boolean | Promise<boolean>;
+}
+
+/** 移动端呈现策略：原本为 Dialog 的用全屏抽屉，原本为自绘抽屉的用半屏默认抽屉。 */
+export interface ICreateDialogMobileOptions {
+    /** 当前是否为移动端；桌面端始终走普通 `Dialog`，不做任何变更。 */
+    isMobile: boolean;
+    /**
+     * 移动端抽屉形态：
+     * - `"expanded"`（默认）：原生 API 下用全屏抽屉（`initiallyExpanded: true`），旧版宿主回退到普通 `Dialog`；
+     * - `"half"`：原生 API 下用半屏默认抽屉，旧版宿主回退到自绘抽屉 `useBottomSheet`。
+     */
+    sheet?: "expanded" | "half";
+    /** 旧版宿主未导出原生抽屉 API、回退为普通 `Dialog` 时，是否套用满屏页面样式。 */
+    fallbackFullscreen?: boolean;
+}
+
+type TDialogOptions = ConstructorParameters<typeof Dialog>[0];
+type TOpenMobileSheetDialog = (options: TDialogOptions & {mobileSheet?: IMobileSheetOptions}) => Dialog;
+
+/** 记录由宿主原生 `openMobileSheetDialog` 创建的实例，便于调用方跳过与原生抽屉冲突的行内高度覆写。 */
+const nativeMobileSheets = new WeakSet<Dialog>();
+
+/**
+ * 读取宿主导出的移动端原生抽屉入口（siyuan-note/siyuan#21987）。
+ * 旧版思源未导出时返回 undefined，调用方据此兼容回退而不抛错。
+ */
+export const getNativeMobileSheetDialog = (): TOpenMobileSheetDialog | undefined => {
+    const api = (siyuan as {openMobileSheetDialog?: unknown}).openMobileSheetDialog;
+    return typeof api === "function" ? (api as TOpenMobileSheetDialog) : undefined;
+};
+
+/** 判断对话框是否由宿主原生移动端抽屉 API 创建。 */
+export const isNativeMobileSheet = (dialog: Dialog) => nativeMobileSheets.has(dialog);
+
 /**
  * 插件自己的对话框一律从这里创建。
  *
- * 宿主的对话框容器带 `transform: scale(.8)` + `opacity: 0` 入场过渡（`component/_dialog.scss`）：
- * 过渡起点与终点浏览器都会新建、销毁合成层，而 App 的 WebView 在那一帧只能提交旧纹理 ——
- * 真机上打开面板时会插一帧整屏旧画面（闪烁）。这里在创建后立刻给外壳挂 `bis-dialog-warm`，
- * `index.scss` 因此让容器与正文常驻 `will-change: transform`：图层在入场开始之前就已经存在。
- *
- * 宿主的 `Dialog` 构造器虽然支持 `containerClassName`，但当前 `siyuan` 类型声明里没有它，
- * 所以直接给 `dialog.element` 补私有类（两者等价，都在入场开始前生效）。
- * 不碰宿主的过渡本身：时长、曲线、`b3-dialog--open` 的切换时序都还是宿主那一份。
+ * - **桌面端**（`!mobile?.isMobile`）：始终使用普通 `new Dialog(options)` 并挂 `bis-dialog-warm`
+ *   预热合成层，完全不变更桌面端行为。
+ * - **移动端（宿主支持 `openMobileSheetDialog`）**：优先走思源原生底部抽屉（siyuan#21987），
+ *   原本为普通/满屏 Dialog 的窗口默认以全屏抽屉打开（`initiallyExpanded: true`），原本为自绘抽屉的
+ *   窗口以半屏默认抽屉打开（`mobileSheet: {}`）。入场、抓手、键盘避让与触控按钮栏全部交由宿主。
+ * - **移动端（旧版宿主未导出 `openMobileSheetDialog`）**：按原本形态兼容回退 ——
+ *   `"half"` 回退到 `useBottomSheet`，`"expanded"` 回退到普通 `Dialog`（满屏页面再补 `makeFullscreenDialog`）。
  */
-export const createDialog = (options: ConstructorParameters<typeof Dialog>[0]) => {
+export const createDialog = (options: TDialogOptions, mobile?: ICreateDialogMobileOptions) => {
+    if (!mobile?.isMobile) {
+        const dialog = new Dialog(options);
+        dialog.element.classList.add("bis-dialog-warm");
+        return dialog;
+    }
+    const sheetMode = mobile.sheet || "expanded";
+    const openNativeSheet = getNativeMobileSheetDialog();
+    if (openNativeSheet) {
+        const mobileSheet: IMobileSheetOptions = sheetMode === "expanded" ? {initiallyExpanded: true} : {};
+        const dialog = openNativeSheet({...options, mobileSheet});
+        nativeMobileSheets.add(dialog);
+        return dialog;
+    }
+    if (sheetMode === "half") {
+        let disposeSheet: (() => void) | undefined;
+        const destroyCallback = options.destroyCallback;
+        const dialog = new Dialog({
+            ...options,
+            destroyCallback: (closeOptions) => {
+                disposeSheet?.();
+                destroyCallback?.(closeOptions);
+            },
+        });
+        dialog.element.classList.add("bis-dialog-warm");
+        disposeSheet = useBottomSheet(dialog);
+        return dialog;
+    }
     const dialog = new Dialog(options);
     dialog.element.classList.add("bis-dialog-warm");
-    return dialog;
-};
-
-/**
- * 安全模式用：打开第二个对话框之前，先把下层的满屏窗口藏起来（issue #43）。
- *
- * 宿主的 App 里，满屏对话框（管理窗口、JavaScript 文件页）还挂在屏幕上时再建一个对话框，
- * WebView 会整帧卡死并重载前端：我们的 JS 38ms 就跑完了，之后连宿主 50ms 的打开定时器都不再运行，
- * 新窗口一帧都没画出来。把下层窗口从渲染树里摘掉（`display: none`）就完全正常 —— 抽屉、图层预热
- * 与 CodeMirror 三者已逐一排除（关掉抽屉、去掉 `will-change`、不建编辑器都照样卡）。
- *
- * 这是宿主/WebView 侧的问题，代价是下层窗口在打开期间会「消失」，所以只在这个可选的安全模式下使用
- * （见 `safeMode.ts`）；调用方在第二个窗口关闭时把 `display` 恢复成空串。
- */
-export const hideWhileOpening = (element: HTMLElement, open: () => void) => {
-    element.style.display = "none";
-    try {
-        open();
-    } catch (error) {
-        // 打开失败时不能把下层的窗口留在隐藏状态
-        element.style.display = "";
-        throw error;
+    if (mobile.fallbackFullscreen) {
+        makeFullscreenDialog(dialog);
     }
+    return dialog;
 };
 
 /**

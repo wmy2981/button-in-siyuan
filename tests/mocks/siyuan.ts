@@ -121,6 +121,23 @@ export class Dialog {
     }
 }
 
+const createOpenMobileSheetDialogMock = () => vi.fn((options: TAny = {}) => {
+    const dialog = new Dialog(options);
+    dialog.element.classList.add("mobile-bottom-sheet-dialog");
+    const sheet = dialog.element.querySelector<HTMLElement>(".b3-dialog__container");
+    sheet?.classList.add("mobile-bottom-sheet");
+    sheet?.querySelector(".b3-dialog__close")?.remove();
+    return dialog;
+});
+
+/** 宿主移动端原生抽屉入口（siyuan#21987）；测试可切换为 undefined 以模拟旧版宿主未导出。 */
+export let openMobileSheetDialog: TAny = createOpenMobileSheetDialogMock();
+
+/** 切换模拟宿主是否导出 `openMobileSheetDialog`，用于覆盖原生与兼容回退两条路径。 */
+export const setNativeMobileSheetSupported = (supported: boolean) => {
+    openMobileSheetDialog = supported ? createOpenMobileSheetDialogMock() : undefined;
+};
+
 /** 宿主菜单的替身：记录 addItem / addSeparator / open 的调用，供菜单相关断言使用。 */
 export class Menu {
     static instances: Menu[] = [];
@@ -222,6 +239,7 @@ export const resetSiyuanMock = () => {
     globalCommand.mockReturnValue(true);
     fetchPost.mockImplementation(() => undefined);
     fetchGet.mockImplementation(() => undefined);
+    openMobileSheetDialog = createOpenMobileSheetDialogMock();
     Dialog.instances.length = 0;
     Menu.instances.length = 0;
     Setting.instances.length = 0;
