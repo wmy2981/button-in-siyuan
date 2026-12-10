@@ -1,5 +1,5 @@
 import {describe, expect, it, vi} from "vitest";
-import {createDialog, hideWhileOpening, isNativeMobileSheet, makeFullscreenDialog} from "../src/ui/dialog";
+import {createDialog, isNativeMobileSheet, makeFullscreenDialog} from "../src/ui/dialog";
 import {Dialog, openMobileSheetDialog, setNativeMobileSheetSupported} from "./mocks/siyuan";
 
 describe("createDialog", () => {
@@ -39,26 +39,6 @@ describe("createDialog", () => {
         } finally {
             vi.useRealTimers();
         }
-    });
-
-    it("hides the lower dialog while the next one opens", () => {
-        const manager = createDialog({content: "<div class=\"b3-dialog__content\"></div>"});
-        let hiddenDuringOpen = "";
-        hideWhileOpening(manager.element, () => {
-            hiddenDuringOpen = manager.element.style.display;
-        });
-        // 下层满屏窗口必须先离开渲染树，App 里压着它新建对话框会让 WebView 卡死（issue #43）
-        expect(hiddenDuringOpen).toBe("none");
-        manager.element.style.display = "";
-        expect(manager.element.style.display).toBe("");
-    });
-
-    it("shows the lower dialog again when the next one cannot open", () => {
-        const manager = createDialog({content: "<div class=\"b3-dialog__content\"></div>"});
-        expect(() => hideWhileOpening(manager.element, () => {
-            throw new Error("boom");
-        })).toThrow("boom");
-        expect(manager.element.style.display).toBe("");
     });
 
     it("keeps desktop dialogs unchanged even when the host supports native mobile sheets", () => {

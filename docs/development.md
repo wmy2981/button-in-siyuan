@@ -21,7 +21,7 @@ src/
 ├── agent/              智能体相关：提示词填入（agentPrompt）、技能目录写入（agentSkill）
 ├── script/             JavaScript 操作：执行、文件读写、文件信息、元数据、输出、存储、注入作用域、内置文档
 ├── editor/             CodeMirror 编辑器（codeEditor）与宿主 highlight.js 桥接（codeHighlight）
-├── ui/                 窗口外壳与移动端行为：dialog、bottomSheet、mobileSwipe、safeMode、confirmDanger、discardChanges
+├── ui/                 窗口外壳与移动端行为：dialog、bottomSheet、mobileSwipe、confirmDanger、discardChanges
 │   ├── dialogs/        具体窗口：编辑按钮块、脚本文件编辑、命令选择、图标选择
 │   └── managers/       两个管理窗口：按钮块管理（buttonManager）、顶栏快捷操作（topBar）
 ```
@@ -183,18 +183,6 @@ src/
   下拉关闭的阈值与宿主相同（120px / 面板高度的 1/4 / 0.6px/ms）；抓手只用于下拉关闭，不接管宿主那份
   「拖抓手改高度」，面板高度由调用方决定。这一整套 web 端复现不出来（`pnpm run check` 与浏览器验证都证明
   不了），只能由维护者在移动端 App 上复测。
-* **App 里压着满屏窗口再开对话框会卡死（安全模式）**：满屏对话框（管理窗口、JavaScript 文件页）还挂在
-  屏幕上时新建第二个对话框，App 的 WebView 会整帧卡死并重载前端。真机现象很具体：插件的 JS 38ms 就跑完
-  （`editor: ready`），之后宿主 50ms 的打开类、200ms 的定时器都不再执行，第二个窗口一帧都没画出来。
-  **抽屉、图层预热、CodeMirror 都不是原因**：去掉抽屉、去掉 `will-change`、不建 CodeMirror 都照样卡；
-  把下层窗口从渲染树里摘掉（`display: none`）就完全正常。这是宿主/WebView 侧的问题，而摘掉下层窗口
-  意味着打开期间看不到它，所以做成**默认关闭的可选安全模式**（`src/ui/safeMode.ts`）：
-  - 开关在插件设置面板里，值只写 `localStorage`，**不进插件设置、不跟随思源同步**，默认关闭；
-  - 关闭时行为与以前完全一致；
-  - 打开时走 `hideWhileOpening()`（`src/ui/dialog.ts`）：两个管理窗口（`src/ui/managers/buttonManager.ts` / `src/ui/managers/topBar.ts`）
-    在移动端打开编辑窗口前先藏起自己，编辑窗口的 `onClosed` 里恢复；编辑窗口打开 JavaScript 文件页时
-    把 `dialog.element` 交给 `openScriptFileEditor({hideBelow})`，那个页面关掉时恢复。
-  新增「从某个窗口再开一个窗口」的入口时按同样方式接安全模式，不要无条件藏窗口。
 * **图标**：从文档里的 `<symbol id="icon…">` 现取现用，元素带思源的 `.svg` 类以跟随 `currentColor`。
   选择器里**不要改 `color`**：悬浮与选中只换底色 / 描边，否则靠 `currentColor` 上色的图标会显示成主色。
 * **JavaScript 操作**：在页面上下文里整段包成 async 函数执行，执行期间接管 `console` 收集输出；弹窗策略

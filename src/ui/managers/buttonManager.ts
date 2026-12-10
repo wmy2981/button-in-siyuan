@@ -1,7 +1,6 @@
 import {fetchSyncPost, showMessage} from "siyuan";
-import {createDialog, hideWhileOpening} from "../dialog";
+import {createDialog} from "../dialog";
 import {createLogger} from "../../core/logger";
-import {getMobileSafeMode} from "../safeMode";
 import type {IButtonConfig, TButtonAction} from "../../button/buttonBlock";
 import {createButtonElement, isBlockEditable, parseButtonConfig, runAction} from "../../button/buttonBlock";
 import {commandLabel} from "../../action/commands";
@@ -253,22 +252,12 @@ export const openButtonBlockManager = (context: IContext, options: IButtonBlockM
         edit.textContent = i18n.managerEdit;
         edit.addEventListener("click", () => {
             const blockElement = document.querySelector<HTMLElement>(`[data-type="NodeCustomBlock"][data-node-id="${row.id}"]`);
-            const open = () => openButtonBlockEditor(context, {
+            openButtonBlockEditor(context, {
                 blockID: row.id,
                 config: row.config,
                 editable: isBlockEditable(blockElement),
-                onClosed: () => {
-                    // 安全模式下编辑窗口关掉之后管理窗口再露出来（见 dialog.ts）
-                    dialog.element.style.display = "";
-                    void reload();
-                },
+                onClosed: () => void reload(),
             });
-            if (context.isMobile && getMobileSafeMode()) {
-                // App 里下层还挂着这个满屏窗口时再建对话框会把 WebView 卡死并重载前端（issue #43）
-                hideWhileOpening(dialog.element, open);
-            } else {
-                open();
-            }
         });
         const locate = document.createElement("button");
         locate.type = "button";
