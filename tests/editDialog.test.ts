@@ -595,6 +595,7 @@ describe("openButtonBlockEditor", () => {
         expect(openMobileSheetDialog).toHaveBeenCalledTimes(1);
         expect(openMobileSheetDialog).toHaveBeenCalledWith(expect.objectContaining({mobileSheet: {}}));
         expect(mocks.useBottomSheet).not.toHaveBeenCalled();
+        expect(mocks.createCodeEditor).toHaveBeenCalledWith(expect.objectContaining({autoResize: true}));
         // 切到 JavaScript / 提示词操作时不再覆写宿主抽屉的行内 height
         const container = dialog.element.querySelector<HTMLElement>(".b3-dialog__container")!;
         container.style.height = "400px";

@@ -285,6 +285,7 @@
 [data-bis="editor-body"] {
     display: flex;
     flex-direction: column;
+    min-width: 0;
 
     > * {
         flex-shrink: 0;
@@ -310,6 +311,7 @@
     display: flex;
     flex: 1 0 0;
     flex-direction: column;
+    min-width: 0;
 
     > * {
         flex-shrink: 0;
@@ -324,6 +326,21 @@
     flex: 1 0 0;
     flex-direction: column;
     min-height: 100px;
+
+    // 移动端自适应模式（autoResize）：跟随抽屉 / Dialog 的宽高自动伸缩，禁用手动拖拽改高并约束宽度
+    &--auto {
+        width: 100%;
+        max-width: 100%;
+        min-width: 0;
+        flex: 1 1 0;
+
+        > .cm-editor {
+            width: 100%;
+            max-width: 100%;
+            min-width: 0;
+            resize: none;
+        }
+    }
 
     // 用户拖过右下角之后（浏览器在 .cm-editor 上写了行内 height），整条链退出填充：
     // 高度只由那个行内值决定，与原生 textarea 一样拖过就不再跟着对话框大小变
@@ -572,5 +589,14 @@
     .bis-script-output {
         max-height: none;
         overflow: visible;
+    }
+
+    // 横屏软键盘压小抽屉时适当降低文本编辑区最小高度，保持编辑区可见可滚
+    .mobile-sheet-panel--compact .bis-code--auto {
+        min-height: 48px;
+
+        > .cm-editor {
+            min-height: 48px;
+        }
     }
 }

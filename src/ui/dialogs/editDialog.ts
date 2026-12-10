@@ -154,11 +154,13 @@ export const openButtonBlockEditor = (context: IContext, options: IButtonEditorO
     });
     // 移动端优先走思源原生半屏底部抽屉（siyuan#21987），旧版宿主未导出时由 createDialog 自动回退自绘抽屉；
     // 桌面端保持原来的居中窗口不变
+    let disposeEditors: (() => void) | undefined;
     const dialog = createDialog({
         title: options.title || i18n.editButtonBlock,
         // 比原来的 640px 宽一圈；宽度用 min() 收在视口内（思源自己也给容器留了 88vw 的上限）
         width: "min(760px, 92vw)",
         destroyCallback: () => {
+            disposeEditors?.();
             options.onClosed?.();
         },
         content: `<div class="b3-dialog__content" data-bis="editor-body">
@@ -302,6 +304,7 @@ export const openButtonBlockEditor = (context: IContext, options: IButtonEditorO
         codeWrap: editorSettings.codeWrap,
         codeLigatures: editorSettings.codeLigatures,
         editable,
+        autoResize: context.isMobile,
     });
     field<HTMLElement>("script-editor").append(scriptEditor.element);
     const promptEditor = createCodeEditor({
@@ -311,8 +314,13 @@ export const openButtonBlockEditor = (context: IContext, options: IButtonEditorO
         codeWrap: editorSettings.codeWrap,
         codeLigatures: editorSettings.codeLigatures,
         editable,
+        autoResize: context.isMobile,
     });
     field<HTMLElement>("prompt-editor").append(promptEditor.element);
+    disposeEditors = () => {
+        scriptEditor.destroy?.();
+        promptEditor.destroy?.();
+    };
     promptAutoSendElement.checked = config.action?.type === "prompt" && config.action.autoSend === true;
     promptNewChatElement.checked = config.action?.type === "prompt" && config.action.newChat === true;
 

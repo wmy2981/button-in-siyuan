@@ -154,6 +154,7 @@ describe("openScriptFileEditor", () => {
             mobileSheet: {initiallyExpanded: true},
         }));
         expect(dialog.element.querySelector(".b3-dialog__container")?.classList.contains("bis-dialog-fullscreen")).toBe(false);
+        expect(mocks.createCodeEditor).toHaveBeenCalledWith(expect.objectContaining({autoResize: true}));
 
         setNativeMobileSheetSupported(false);
         const fallback = await open({}, makeContext({isMobile: true}));

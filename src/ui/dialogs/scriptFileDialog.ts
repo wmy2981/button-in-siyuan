@@ -41,6 +41,7 @@ export const openScriptFileEditor = async (context: IContext, options: {
     // 桌面端保持原来的宽度与默认高度，编辑区填满正文剩下的空间（见 src/editor/codeEditor.ts）
     /** 构建并接好这个窗口；安全模式下由 `hideWhileOpening()` 包起来调用。 */
     const open = () => {
+        let disposeEditor: (() => void) | undefined;
         const dialog = createDialog({
             title: options.path,
             width: context.isMobile ? "100%" : "min(880px, 92vw)",
@@ -57,6 +58,7 @@ export const openScriptFileEditor = async (context: IContext, options: {
         <button class="b3-button b3-button--text fn__none" data-bis="save">${i18n.save}</button>
     </div>`,
             destroyCallback: () => {
+                disposeEditor?.();
                 // 安全模式把它藏起来的那个窗口露回来（见 src/ui/dialog.ts）
                 if (options.hideBelow) {
                     options.hideBelow.style.display = "";
@@ -71,7 +73,9 @@ export const openScriptFileEditor = async (context: IContext, options: {
             codeWrap: editorSettings.codeWrap,
             codeLigatures: editorSettings.codeLigatures,
             editable,
+            autoResize: context.isMobile,
         });
+        disposeEditor = () => editor.destroy?.();
         field<HTMLElement>("file-editor")?.append(editor.element);
         if (!editable) {
             dialog.element.querySelector('[data-bis="readonly-tip"]')?.classList.remove("fn__none");

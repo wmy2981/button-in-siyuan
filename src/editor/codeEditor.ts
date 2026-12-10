@@ -215,6 +215,8 @@ export interface ICodeEditor {
      * 否则光标坐标与点击落点都会错位（表现为「输入被吞掉」）。
      */
     refresh: () => void;
+    /** 释放编辑器及其尺寸监听，对话框销毁时调用。 */
+    destroy?: () => void;
 }
 
 /**
@@ -338,10 +340,16 @@ export const createCodeEditor = (options: {
      * （见 createCornerPad）。默认 true。
      */
     editable?: boolean;
+    /**
+     * 移动端自适应模式：跟随抽屉 / Dialog 的宽高自动调整尺寸，禁用手动拖拽改高并监听容器尺寸变化
+     * 重新测量 CodeMirror 布局。桌面端默认关闭，保持原有拖拽改高行为不变。
+     */
+    autoResize?: boolean;
 } = {}): ICodeEditor => {
     const language = options.language || "javascript";
     const dark = isDarkMode();
     const editable = options.editable !== false;
+    const autoResize = options.autoResize === true;
     const lineWrap = resolveCodeMode(options.codeWrap, window.siyuan?.config?.editor?.codeLineWrap);
     const ligatures = resolveCodeMode(options.codeLigatures, window.siyuan?.config?.editor?.codeLigatures);
     // 宿主的高亮脚本与样式表通常已经在了（文档里有代码块就会加载）；还没有时先空着这个扩展位，
@@ -367,7 +375,7 @@ export const createCodeEditor = (options: {
         extensions.push(placeholder(options.placeholder));
     }
     const element = document.createElement("div");
-    element.className = "bis-code";
+    element.className = autoResize ? "bis-code bis-code--auto" : "bis-code";
     const view = new EditorView({
         state: EditorState.create({doc: options.value || "", extensions}),
         parent: element,
@@ -382,11 +390,33 @@ export const createCodeEditor = (options: {
         });
     }
     element.addEventListener("contextmenu", openNativeTextMenu);
-    if (editable) {
-        element.append(createCornerPad(view));
+    let resizeObserver: ResizeObserver | undefined;
+    if (autoResize) {
+        // 移动端抽屉展开/收起、软键盘弹落或横竖屏切换时容器宽高都会变化，及时触发重新测量
+        if (typeof ResizeObserver !== "undefined") {
+            resizeObserver = new ResizeObserver(() => {
+                if (view.dom.isConnected) {
+                    view.requestMeasure();
+                }
+            });
+            resizeObserver.observe(element);
+        }
+    } else {
+        if (editable) {
+            element.append(createCornerPad(view));
+        }
+        observeManualHeight(view);
     }
-    observeManualHeight(view);
-    log.debug("created the code editor", {chars: view.state.doc.length, language, dark, lineWrap, ligatures, editable, highlighterReady});
+    log.debug("created the code editor", {
+        chars: view.state.doc.length,
+        language,
+        dark,
+        lineWrap,
+        ligatures,
+        editable,
+        autoResize,
+        highlighterReady,
+    });
     return {
         element,
         getValue: () => view.state.doc.toString(),
@@ -399,5 +429,9 @@ export const createCodeEditor = (options: {
         },
         focus: () => view.focus(),
         refresh: () => view.requestMeasure(),
+        destroy: () => {
+            resizeObserver?.disconnect();
+            view.destroy();
+        },
     };
 };
