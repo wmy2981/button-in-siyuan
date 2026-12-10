@@ -511,3 +511,66 @@
 .b3-select.bis-command-button--empty {
     color: var(--b3-theme-on-surface);
 }
+
+// 移动端原生底部抽屉（siyuan-note/siyuan#21987）的布局与样式适配：
+// 作用域严格限定在 `.mobile-bottom-sheet-dialog` 下，桌面端完全不受影响。
+.mobile-bottom-sheet-dialog {
+    // 编辑窗口左下角的运行 / 删除图标按钮组：在宿主 `.mobile-sheet-action-bar`（纵向 flex）里占满一行，
+    // 隐藏桌面端用的 `.fn__space`，与下方的 `.mobile-sheet-action-group` 对齐
+    .mobile-sheet-action-bar .bis-action-start {
+        margin-right: 0;
+        gap: 12px;
+
+        > .fn__space {
+            display: none;
+        }
+
+        > .b3-button {
+            flex: 1 1 0;
+        }
+    }
+
+    // 管理窗口（按钮块管理 / 顶栏快捷操作）在全屏抽屉里由自身拆成上下两个独立滚动区
+    .bis-manager {
+        flex: 1 1 auto;
+        overflow: hidden;
+    }
+
+    // 图标 / 命令选择器：搜索框固定在顶部，列表占满全屏抽屉剩余高度并独立滚动；
+    // 图标网格在触屏上适当放大命中区，方便点选
+    .bis-picker-content {
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        overflow: hidden;
+
+        > * {
+            flex-shrink: 0;
+        }
+    }
+
+    .bis-icon-picker {
+        flex: 1 1 auto;
+        min-height: 0;
+        max-height: none;
+        grid-template-columns: repeat(auto-fill, minmax(40px, 1fr));
+
+        &__item {
+            height: 40px;
+        }
+    }
+
+    .bis-command-picker {
+        flex: 1 1 auto;
+        min-height: 0;
+        max-height: none;
+    }
+
+    // 文档与脚本输出弹窗在全屏抽屉里去掉桌面端的视口高度上限，直接交给 `.b3-dialog__content` 滚动，
+    // 避免双层滚动条或全屏抽屉下方留白
+    .bis-script-docs,
+    .bis-script-output {
+        max-height: none;
+        overflow: visible;
+    }
+}

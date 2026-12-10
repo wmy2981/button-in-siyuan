@@ -1,7 +1,6 @@
 import {fetchSyncPost, showMessage} from "siyuan";
-import {createDialog} from "../dialog";
+import {createDialog, isNativeMobileSheet} from "../dialog";
 import {setAssetReference} from "../../action/assetReference";
-import {useBottomSheet} from "../bottomSheet";
 import type {IButtonConfig, TButtonAction} from "../../button/buttonBlock";
 import {BUTTON_COLOR_INDEXES, runAction, serializeButtonConfig, updateButtonContentAsync} from "../../button/buttonBlock";
 import {createCodeEditor} from "../../editor/codeEditor";
@@ -57,7 +56,7 @@ const askAboutRemoteScript = (context: IContext, url: string) => new Promise<str
     <button class="b3-button b3-button--text" data-bis="local">${i18n.cloudDownloadLocal}</button>
 </div>`,
         destroyCallback: () => finish(undefined),
-    });
+    }, {isMobile: context.isMobile});
     // 地址是用户填的，走 textContent 而不是拼进 HTML
     const urlElement = dialog.element.querySelector<HTMLElement>('[data-bis="url"]');
     if (urlElement) {
@@ -153,15 +152,13 @@ export const openButtonBlockEditor = (context: IContext, options: IButtonEditorO
         editable,
         colorEditable,
     });
-    // 移动端把这个对话框换成思源原生的底部抽屉（issue #23）；桌面端保持居中窗口。
-    // 清理函数在对话框销毁时执行，移除手势监听并复原行内样式
-    let disposeSheet: (() => void) | undefined;
+    // 移动端优先走思源原生半屏底部抽屉（siyuan#21987），旧版宿主未导出时由 createDialog 自动回退自绘抽屉；
+    // 桌面端保持原来的居中窗口不变
     const dialog = createDialog({
         title: options.title || i18n.editButtonBlock,
         // 比原来的 640px 宽一圈；宽度用 min() 收在视口内（思源自己也给容器留了 88vw 的上限）
         width: "min(760px, 92vw)",
         destroyCallback: () => {
-            disposeSheet?.();
             options.onClosed?.();
         },
         content: `<div class="b3-dialog__content" data-bis="editor-body">
@@ -269,13 +266,11 @@ export const openButtonBlockEditor = (context: IContext, options: IButtonEditorO
     <div class="fn__space"></div>
     <button class="b3-button b3-button--text fn__none" data-bis="save">${i18n.save}</button>
 </div>`,
-    });
+    }, {isMobile: context.isMobile, sheet: "half"});
+    const nativeSheet = isNativeMobileSheet(dialog);
     // 宿主的 .b3-button 把 :hover 与 :focus 写成同一套样式，鼠标点过的按钮会一直像在悬停。
     // 这个标记让 index.scss 只对编辑窗口去掉「鼠标点完还留着」的焦点外观，键盘聚焦仍然保留
     dialog.element.classList.add("bis-editor-dialog");
-    if (context.isMobile) {
-        disposeSheet = useBottomSheet(dialog);
-    }
     const field = <T extends HTMLElement>(type: string) => {
         const element = dialog.element.querySelector<T>(`[data-bis="${type}"]`);
         if (!element) {
@@ -373,8 +368,9 @@ export const openButtonBlockEditor = (context: IContext, options: IButtonEditorO
             promptEditor.refresh();
         }
         // 写 JavaScript 或提示词时才给窗口一个默认高度：编辑区会填满正文剩下的空间，窗口拖动改尺寸它也跟着变
-        // （见 src/editor/codeEditor.ts）。其余操作的字段很少，窗口按内容自适应就好，固定高度只会留一片空白
-        if (containerElement) {
+        // （见 src/editor/codeEditor.ts）。其余操作的字段很少，窗口按内容自适应就好，固定高度只会留一片空白。
+        // 移动端原生抽屉的高度由宿主 mobileSheetLayout 统一接管，这里不再覆写行内 height，免得破坏半屏/展开与键盘避让
+        if (containerElement && !nativeSheet) {
             containerElement.style.height = isScript || isPrompt ? "min(84vh, 720px)" : "";
         }
     };

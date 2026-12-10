@@ -1,5 +1,5 @@
 import {fetchSyncPost, showMessage} from "siyuan";
-import {createDialog, hideWhileOpening, makeFullscreenDialog} from "../dialog";
+import {createDialog, hideWhileOpening} from "../dialog";
 import {createLogger} from "../../core/logger";
 import {getMobileSafeMode} from "../safeMode";
 import type {IButtonConfig, TButtonAction} from "../../button/buttonBlock";
@@ -157,10 +157,7 @@ export const openButtonBlockManager = (context: IContext, options: IButtonBlockM
 <div class="b3-dialog__action">
     <button class="b3-button b3-button--cancel" data-bis="close">${i18n.close}</button>
 </div>`,
-    });
-    if (context.isMobile) {
-        makeFullscreenDialog(dialog);
-    }
+    }, {isMobile: context.isMobile, fallbackFullscreen: true});
     const field = <T extends HTMLElement>(type: string) => {
         const element = dialog.element.querySelector<T>(`[data-bis="${type}"]`);
         if (!element) {

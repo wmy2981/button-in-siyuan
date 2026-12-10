@@ -1,7 +1,7 @@
 import {describe, expect, it, vi} from "vitest";
 import {TOPBAR_DIR, loadTopBarActions, openTopBarManager, openTopBarMenu, removeTopBarAction, writeTopBarAction} from "../src/ui/managers/topBar";
 import {openButtonBlockEditor} from "../src/ui/dialogs/editDialog";
-import {Dialog, fetchSyncPost, Menu, platformUtils, showMessage} from "./mocks/siyuan";
+import {Dialog, fetchSyncPost, Menu, openMobileSheetDialog, platformUtils, setNativeMobileSheetSupported, showMessage} from "./mocks/siyuan";
 import {makeConfig, makeContext, readFileText, textResponse} from "./helpers";
 import {setMobileSafeMode} from "../src/ui/safeMode";
 
@@ -316,10 +316,18 @@ describe("openTopBarManager", () => {
         expect(document.querySelector(".bis-manager__action-title")?.textContent).toBe("Quick");
     });
 
-    it("goes fullscreen on mobile", async () => {
+    it("uses an expanded native sheet on mobile and falls back to fullscreen dialog on older hosts", async () => {
         fetchSyncPost.mockResolvedValue({code: 0, data: []});
         openTopBarManager(makeContext({isMobile: true}));
-        expect(document.querySelector(".b3-dialog__container")?.classList.contains("bis-dialog-fullscreen")).toBe(true);
+        expect(openMobileSheetDialog).toHaveBeenCalledWith(expect.objectContaining({
+            mobileSheet: {initiallyExpanded: true},
+        }));
+        expect(document.querySelector(".b3-dialog__container")?.classList.contains("bis-dialog-fullscreen")).toBe(false);
+
+        setNativeMobileSheetSupported(false);
+        openTopBarManager(makeContext({isMobile: true}));
+        const containers = document.querySelectorAll(".b3-dialog__container");
+        expect(containers[containers.length - 1]?.classList.contains("bis-dialog-fullscreen")).toBe(true);
     });
 
     it("shows a message when the list cannot be loaded", async () => {

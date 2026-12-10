@@ -161,7 +161,12 @@ src/
   入场同样预热，但入场结束（400ms）后把 `bis-dialog-warm` 收回来 —— 满屏页面会一直开着，常驻的整屏合成层
   没有意义，而预热只对入场那一刻有用。释放用固定时钟而不是 `transitionend`：宿主的容器同时过渡
   `transform` 与 `opacity`，两条事件先后到达，按事件释放有可能在 `transform` 还没走完时就把图层提前拆掉。
-* **移动端底部抽屉**：`src/ui/bottomSheet.ts` 给宿主对话框挂 `mobile-bottom-sheet-dialog` /
+* **移动端底部抽屉**：`src/ui/dialog.ts` 的 `createDialog()` 在移动端优先通过宿主原生的
+  `openMobileSheetDialog` 创建抽屉（`siyuan-note/siyuan#21987`）：原本为普通或满屏 `Dialog` 的窗口以
+  全屏抽屉打开（`mobileSheet: {initiallyExpanded: true}`），原本为自绘抽屉的编辑窗口以半屏默认抽屉
+  打开（`mobileSheet: {}`）；桌面端始终走普通 `Dialog`，不做任何变更。宿主未导出 `openMobileSheetDialog`
+  （旧版思源）时自动兼容回退到普通/满屏 `Dialog` 或 `src/ui/bottomSheet.ts` 自绘抽屉而不报错。
+  自绘回退路径 `src/ui/bottomSheet.ts` 给宿主对话框挂 `mobile-bottom-sheet-dialog` /
   `mobile-bottom-sheet` 与抓手，**入场与收起的时序照 `app/src/mobile/util/bindBottomSheetDialog.ts`
   逐步实现**（issue #46，此前动画与原生对不上、滑动收起时没有过渡）：
   - 建好面板先写 `transition: none` + `translateY(100%)` + `visibility: hidden`，谁也不抢跑；

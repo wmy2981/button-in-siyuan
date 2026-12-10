@@ -1,5 +1,5 @@
 import {showMessage} from "siyuan";
-import {createDialog, hideWhileOpening, makeFullscreenDialog} from "../dialog";
+import {createDialog, hideWhileOpening} from "../dialog";
 import {createCodeEditor} from "../../editor/codeEditor";
 import type {IContext} from "../../core/context";
 import {guardUnsavedChanges} from "../discardChanges";
@@ -62,11 +62,7 @@ export const openScriptFileEditor = async (context: IContext, options: {
                     options.hideBelow.style.display = "";
                 }
             },
-        });
-        if (context.isMobile) {
-            // 满屏时去掉圆角与描边，让它看起来就是一个页面而不是浮在页面上的卡片
-            makeFullscreenDialog(dialog);
-        }
+        }, {isMobile: context.isMobile, fallbackFullscreen: true});
         const field = <T extends HTMLElement>(type: string) => dialog.element.querySelector<T>(`[data-bis="${type}"]`);
         const editorSettings = context.getSettings();
         const editor = createCodeEditor({

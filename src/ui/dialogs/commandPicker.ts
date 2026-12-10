@@ -18,7 +18,7 @@ export const openCommandPicker = (context: IContext, options: {
     const dialog = createDialog({
         title: i18n.commandPickerTitle,
         width: context.isMobile ? "92vw" : "560px",
-        content: `<div class="b3-dialog__content">
+        content: `<div class="b3-dialog__content bis-picker-content">
     <input class="b3-text-field fn__block" data-bis="search" spellcheck="false" placeholder="${i18n.searchCommand}">
     <div class="fn__hr"></div>
     <div class="bis-command-picker" data-bis="list"></div>
@@ -27,7 +27,7 @@ export const openCommandPicker = (context: IContext, options: {
 <div class="b3-dialog__action">
     <button class="b3-button b3-button--cancel" data-bis="cancel">${i18n.cancel}</button>
 </div>`,
-    });
+    }, {isMobile: context.isMobile});
     const searchElement = dialog.element.querySelector<HTMLInputElement>('[data-bis="search"]');
     const listElement = dialog.element.querySelector<HTMLElement>('[data-bis="list"]');
     const emptyElement = dialog.element.querySelector<HTMLElement>('[data-bis="empty"]');

@@ -267,7 +267,7 @@ export const showScriptOutput = (context: IContext, scriptResult: IScriptResult)
     <div class="fn__space"></div>
     <button type="button" class="b3-button b3-button--text" data-bis="close">${i18n.close}</button>
 </div>`,
-    });
+    }, {isMobile: context.isMobile});
     const outputElement = dialog.element.querySelector<HTMLElement>('[data-bis="output"]');
     if (!outputElement) {
         log.error("the result dialog has missing nodes, closing it");

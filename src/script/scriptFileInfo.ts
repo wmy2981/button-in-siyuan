@@ -63,7 +63,7 @@ export const openScriptFileInfo = (context: IContext, options: {
     <div class="fn__space"></div>
     <button class="b3-button b3-button--text" data-bis="save">${i18n.save}</button>
 </div>`,
-    });
+    }, {isMobile: context.isMobile});
     const field = <T extends HTMLElement>(type: string) => {
         const element = dialog.element.querySelector<T>(`[data-bis="${type}"]`);
         if (!element) {

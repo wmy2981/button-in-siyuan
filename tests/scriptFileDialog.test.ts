@@ -1,6 +1,6 @@
 import {beforeEach, describe, expect, it, vi} from "vitest";
 import {openScriptFileEditor} from "../src/ui/dialogs/scriptFileDialog";
-import {Dialog, showMessage} from "./mocks/siyuan";
+import {Dialog, openMobileSheetDialog, setNativeMobileSheetSupported, showMessage} from "./mocks/siyuan";
 import {makeContext, makeSettings} from "./helpers";
 
 const mocks = vi.hoisted(() => ({
@@ -148,10 +148,17 @@ describe("openScriptFileEditor", () => {
         expect(editor.focus).toHaveBeenCalled();
     });
 
-    it("goes fullscreen on mobile", async () => {
+    it("uses an expanded native sheet on mobile and falls back to fullscreen dialog on older hosts", async () => {
         const {dialog} = await open({}, makeContext({isMobile: true}));
-        expect(dialog.options.width).toBe("100%");
-        expect(dialog.options.height).toBe("100%");
-        expect(dialog.element.querySelector(".b3-dialog__container")?.classList.contains("bis-dialog-fullscreen")).toBe(true);
+        expect(openMobileSheetDialog).toHaveBeenCalledWith(expect.objectContaining({
+            mobileSheet: {initiallyExpanded: true},
+        }));
+        expect(dialog.element.querySelector(".b3-dialog__container")?.classList.contains("bis-dialog-fullscreen")).toBe(false);
+
+        setNativeMobileSheetSupported(false);
+        const fallback = await open({}, makeContext({isMobile: true}));
+        expect(fallback.dialog.options.width).toBe("100%");
+        expect(fallback.dialog.options.height).toBe("100%");
+        expect(fallback.dialog.element.querySelector(".b3-dialog__container")?.classList.contains("bis-dialog-fullscreen")).toBe(true);
     });
 });

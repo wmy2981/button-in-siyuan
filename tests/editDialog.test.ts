@@ -2,7 +2,7 @@ import {beforeEach, describe, expect, it, vi} from "vitest";
 import {openButtonBlockEditor} from "../src/ui/dialogs/editDialog";
 import {makeConfig, makeContext, makeSettings} from "./helpers";
 import {setMobileSafeMode} from "../src/ui/safeMode";
-import {Dialog, fetchSyncPost, showMessage} from "./mocks/siyuan";
+import {Dialog, fetchSyncPost, openMobileSheetDialog, setNativeMobileSheetSupported, showMessage} from "./mocks/siyuan";
 
 const mocks = vi.hoisted(() => ({
     updateButtonContentAsync: vi.fn(),
@@ -590,7 +590,25 @@ describe("openButtonBlockEditor", () => {
         expect(field("script-field").classList.contains("fn__none")).toBe(false);
     });
 
-    it("uses the bottom sheet on mobile", () => {
+    it("uses the native half-height bottom sheet on mobile and leaves sheet height to the host", () => {
+        const {dialog, field} = open({}, makeContext({isMobile: true}));
+        expect(openMobileSheetDialog).toHaveBeenCalledTimes(1);
+        expect(openMobileSheetDialog).toHaveBeenCalledWith(expect.objectContaining({mobileSheet: {}}));
+        expect(mocks.useBottomSheet).not.toHaveBeenCalled();
+        // 切到 JavaScript / 提示词操作时不再覆写宿主抽屉的行内 height
+        const container = dialog.element.querySelector<HTMLElement>(".b3-dialog__container")!;
+        container.style.height = "400px";
+        const action = field("action") as HTMLSelectElement;
+        action.value = "script";
+        action.dispatchEvent(new Event("change"));
+        expect(container.style.height).toBe("400px");
+        action.value = "";
+        action.dispatchEvent(new Event("change"));
+        expect(container.style.height).toBe("400px");
+    });
+
+    it("falls back to the custom bottom sheet on mobile when native sheet API is unavailable", () => {
+        setNativeMobileSheetSupported(false);
         open({}, makeContext({isMobile: true}));
         expect(mocks.useBottomSheet).toHaveBeenCalledTimes(1);
     });

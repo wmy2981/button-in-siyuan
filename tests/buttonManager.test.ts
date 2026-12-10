@@ -1,7 +1,7 @@
 import {describe, expect, it, vi} from "vitest";
 import {describeButtonAction, openButtonBlockManager} from "../src/ui/managers/buttonManager";
 import {serializeButtonConfig} from "../src/button/buttonBlock";
-import {Dialog, fetchSyncPost, platformUtils, showMessage} from "./mocks/siyuan";
+import {Dialog, fetchSyncPost, openMobileSheetDialog, platformUtils, setNativeMobileSheetSupported, showMessage} from "./mocks/siyuan";
 import {makeConfig, makeContext} from "./helpers";
 import {setMobileSafeMode} from "../src/ui/safeMode";
 
@@ -306,10 +306,18 @@ describe("openButtonBlockManager", () => {
         expect(document.querySelector(".bis-manager__status")?.textContent).toBe("0 managerCount");
     });
 
-    it("goes fullscreen on mobile", async () => {
+    it("uses an expanded native sheet on mobile and falls back to fullscreen dialog on older hosts", async () => {
         fetchSyncPost.mockResolvedValue({code: 0, data: []});
         openButtonBlockManager(makeContext({isMobile: true}));
-        expect(document.querySelector(".b3-dialog__container")?.classList.contains("bis-dialog-fullscreen")).toBe(true);
+        expect(openMobileSheetDialog).toHaveBeenCalledWith(expect.objectContaining({
+            mobileSheet: {initiallyExpanded: true},
+        }));
+        expect(document.querySelector(".b3-dialog__container")?.classList.contains("bis-dialog-fullscreen")).toBe(false);
+
+        setNativeMobileSheetSupported(false);
+        openButtonBlockManager(makeContext({isMobile: true}));
+        const containers = document.querySelectorAll(".b3-dialog__container");
+        expect(containers[containers.length - 1]?.classList.contains("bis-dialog-fullscreen")).toBe(true);
     });
 
     it("closes from the close button", async () => {

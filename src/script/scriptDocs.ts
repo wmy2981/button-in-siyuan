@@ -100,7 +100,7 @@ export const openScriptDocs = async (context: IContext, options: {
 <div class="b3-dialog__action">
     <button type="button" class="b3-button b3-button--text" data-bis="close">${context.i18n.close}</button>
 </div>`,
-    });
+    }, {isMobile: context.isMobile});
     const docsElement = dialog.element.querySelector<HTMLElement>('[data-bis="docs"]');
     if (!docsElement) {
         log.error("the documentation dialog has missing nodes, closing it");

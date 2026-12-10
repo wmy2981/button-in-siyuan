@@ -1,6 +1,6 @@
 import {fetchSyncPost, Menu, showMessage} from "siyuan";
 import type {APIFormData, IMenu, PutFileRequestInput} from "siyuan";
-import {createDialog, hideWhileOpening, makeFullscreenDialog} from "../dialog";
+import {createDialog, hideWhileOpening} from "../dialog";
 import type {IButtonConfig} from "../../button/buttonBlock";
 import {DEFAULT_BUTTON_ICON, parseButtonConfig, runAction} from "../../button/buttonBlock";
 import {describeButtonAction} from "./buttonManager";
@@ -232,10 +232,7 @@ export const openTopBarManager = (context: IContext) => {
 <div class="b3-dialog__action">
     <button class="b3-button b3-button--cancel" data-bis="close">${i18n.close}</button>
 </div>`,
-    });
-    if (context.isMobile) {
-        makeFullscreenDialog(dialog);
-    }
+    }, {isMobile: context.isMobile, fallbackFullscreen: true});
     const field = <T extends HTMLElement>(type: string) => {
         const element = dialog.element.querySelector<T>(`[data-bis="${type}"]`);
         if (!element) {
