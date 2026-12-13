@@ -9,58 +9,9 @@
     状态栏、对话框、按钮）；图标为思源内置图标集（SiYuan，MIT License，Copyright (c) 2020-present, SiYuan）。
     改动后用 node scripts/render-preview.mjs 重新生成 assets/preview.png。
 -->
+<!--PREVIEW_STYLES-->
 <style>
-    /* ===== 思源 daylight 主题变量 ===== */
-    :root {
-        --b3-theme-primary: #3575f0;
-        --b3-theme-primary-lighter: rgba(53, 117, 240, .38);
-        --b3-theme-primary-lightest: rgba(53, 117, 240, .12);
-        --b3-theme-background: #fff;
-        --b3-theme-background-light: #dfe0e1;
-        --b3-theme-surface: #f6f6f6;
-        --b3-theme-surface-light: rgba(243, 243, 243, .86);
-        --b3-theme-surface-lighter: #e0e0e0;
-        --b3-theme-on-primary: #fff;
-        --b3-theme-on-background: #222;
-        --b3-theme-on-surface: #5f6368;
-        --b3-theme-on-surface-light: rgba(95, 99, 104, .68);
-        --b3-border-color: #e0e0e0;
-        --b3-border-radius: 6px;
-        --b3-border-radius-s: 3px;
-        --b3-border-radius-b: 12px;
-        --b3-list-hover: rgba(0, 0, 0, .075);
-        --b3-list-icon-hover: rgba(33, 34, 36, .1);
-        --b3-menu-background: #fff;
-        --b3-mask-background: rgba(220, 220, 220, .4);
-        --b3-dialog-shadow: 0 8px 24px rgba(0, 0, 0, .2);
-        --b3-toolbar-color: var(--b3-theme-on-surface-light);
-        --b3-toolbar-hover: rgba(255, 255, 255, .68);
-        --b3-font-family: BlinkMacSystemFont, Helvetica, "PingFang SC", "Luxi Sans", "DejaVu Sans", arial, "Microsoft Yahei", "Hiragino Sans GB", "Source Han Sans SC", sans-serif;
-        --b3-font-family-code: "JetBrainsMono-Regular", mononoki, Consolas, "Liberation Mono", monospace;
-        --b3-font-size: 14px;
-        --b3-font-size-editor: 16px;
-        --b3-select-background: url("data:image/svg+xml;utf8,<svg fill='rgba(95, 99, 104, .68)' height='24' viewBox='0 0 24 24' width='24' xmlns='http://www.w3.org/2000/svg'><path d='M7 10l5 5 5-5z'/><path d='M0 0h24v24H0z' fill='none'/></svg>") no-repeat right 2px center var(--b3-menu-background);
-        /* 内置正文颜色：编辑窗口色板里的方块用它预览（设置里存的是序号 1..12） */
-        --b3-card-error-color: #b1362a;
-        --b3-card-warning-color: #a67a1c;
-        --b3-card-info-color: #1f6ec4;
-        --b3-card-success-color: #437c33;
-        --b3-theme-secondary: #ff9200;
-        --b3-theme-error: #d23f31;
-        --b3-font-color1: var(--b3-card-error-color);
-        --b3-font-color2: var(--b3-card-warning-color);
-        --b3-font-color3: var(--b3-card-info-color);
-        --b3-font-color4: var(--b3-card-success-color);
-        --b3-font-color5: var(--b3-theme-on-surface);
-        --b3-font-color7: var(--b3-theme-secondary);
-        --b3-font-color8: var(--b3-theme-error);
-        --b3-font-color9: #a40074;
-        --b3-font-color10: #007080;
-        --b3-font-color11: #006e2a;
-        --b3-font-color12: #6b5a00;
-    }
-
-    /* ===== 窗口：1024×768，与思源主窗口一致 ===== */
+    /* 预览画布固定 1024x768；思源本体样式、图标与 src/index.scss 由 render-preview.mjs 自动注入。 */
     body {
         width: 1024px;
         height: 768px;
@@ -68,548 +19,90 @@
         overflow: hidden;
         display: flex;
         flex-direction: column;
-        background-color: var(--b3-theme-background);
-        color: var(--b3-theme-on-background);
-        font-family: var(--b3-font-family);
-        font-size: var(--b3-font-size);
-        -webkit-font-smoothing: antialiased;
+        background-color: var(--b3-body-background, var(--b3-theme-surface));
     }
 
-    /* ===== 思源组件样式（取自 component/*、main/_main.scss、business/_layout.scss、protyle/*） ===== */
-    .fn__flex { display: flex; }
-    .fn__flex-1 { flex: 1; min-width: .1px; overflow: auto; min-height: .1px; }
-    .fn__flex-column { display: flex; flex-direction: column; min-height: 100%; }
-    .fn__flex-center { align-self: center; }
-    .fn__block { width: 100%; }
-    .fn__space { width: 8px; flex-shrink: 0; }
-    .fn__hr { height: 8px; display: block; }
-    .fn__hr--small { height: 4px; display: block; }
-    .fn__none { display: none !important; }
-
-    .svg {
-        fill: currentColor;
-        display: inline-block;
-        stroke-width: 0;
-        stroke: currentColor;
-        width: 16px;
-        height: 16px;
-        flex-shrink: 0;
-    }
-
-    .b3-button {
-        cursor: pointer;
-        color: var(--b3-theme-on-primary);
-        border-radius: var(--b3-border-radius);
-        line-height: 20px;
-        padding: 4px 8px;
-        background-color: var(--b3-theme-primary);
-        white-space: nowrap;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        border: 0;
-        box-sizing: border-box;
-        text-align: center;
-        font-family: inherit;
-        font-size: inherit;
-    }
-
-    .b3-button svg {
-        height: 16px;
-        width: 16px;
-        margin-right: 4px;
-        flex-shrink: 0;
-    }
-
-    .b3-button--outline {
-        color: var(--b3-theme-primary);
-        box-shadow: inset 0 0 0 .6px var(--b3-theme-primary);
-        background-color: transparent;
-        text-decoration: none;
-    }
-
-    .b3-button--cancel {
-        color: var(--b3-theme-on-surface);
-        background-color: transparent;
-    }
-
-    .b3-button--text {
-        color: var(--b3-theme-primary);
-        background-color: transparent;
-    }
-
-    .b3-text-field {
-        border: 0;
-        border-radius: var(--b3-border-radius);
-        outline: 1px solid var(--b3-border-color);
-        outline-offset: -1px;
-        box-shadow: none;
-        padding: 4px 8px;
-        line-height: 20px;
-        box-sizing: border-box;
-        color: var(--b3-theme-on-background);
-        background-color: var(--b3-theme-background);
-        font-family: inherit;
-        font-size: 14px;
-    }
-
-    .b3-select {
-        border: 0;
-        border-radius: var(--b3-border-radius);
-        padding: 4px 26px 4px 8px;
-        box-sizing: border-box;
-        line-height: 20px;
-        color: var(--b3-theme-on-background);
-        height: 28px;
-        font-size: 14px;
-        box-shadow: inset 0 0 0 1px var(--b3-border-color);
-        background: var(--b3-select-background);
-        appearance: none;
-        cursor: pointer;
-        overflow: hidden;
-        font-family: inherit;
-    }
-
-    .b3-dialog__scrim {
-        background-color: var(--b3-mask-background);
-        position: fixed;
-        inset: 0;
-    }
-
-    .b3-dialog__container {
-        border-radius: var(--b3-border-radius-b);
-        background-color: var(--b3-theme-surface);
-        box-shadow: var(--b3-dialog-shadow);
-        border: 1px solid var(--b3-theme-surface-lighter);
-        display: flex;
-        flex-direction: column;
-        box-sizing: border-box;
-        position: relative;
-    }
-
-    .b3-dialog__header {
-        padding: 9px 24px;
-        line-height: 24px;
-        font-size: 16px;
-        font-weight: 500;
-        border-bottom: 1px solid var(--b3-theme-surface-lighter);
-    }
-
-    .b3-dialog__content {
-        padding: 16px 24px;
-        word-break: break-all;
-        flex: 1;
-    }
-
-    .b3-dialog__body {
-        overflow: auto;
-        flex: 1;
-        display: flex;
-        flex-direction: column;
-    }
-
-    .b3-dialog__action {
-        padding: 7px 24px;
-        border-top: 1px solid var(--b3-theme-surface-lighter);
-        display: flex;
-        align-items: center;
-        justify-content: flex-end;
-        box-sizing: border-box;
-        user-select: none;
-    }
-
-    .ft__on-surface { color: var(--b3-theme-on-surface); }
-    .ft__smaller { font-size: 12px; }
-
-    /* 顶栏 */
     #toolbar {
-        box-sizing: border-box;
-        height: 32px;
-        line-height: 32px;
-        padding: 0 5px;
+        padding-left: 5px;
+        width: 100%;
+    }
+
+    .layout {
         display: flex;
-        flex-shrink: 0;
+        flex: 1;
+        min-height: 0;
         overflow: hidden;
+    }
+
+    .layout__center {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
         background-color: var(--b3-theme-background);
-    }
-
-    .toolbar__item {
-        flex-shrink: 0;
-        cursor: pointer;
-        color: var(--b3-toolbar-color);
-        padding: 4px;
-        margin: 2px;
-        border-radius: var(--b3-border-radius);
-        box-sizing: border-box;
-        display: flex;
-        align-self: center;
-        background-color: transparent;
-        border: 0;
-        line-height: 16px;
-        height: 23.5px;
-        font-family: inherit;
-        font-size: inherit;
-    }
-
-    .toolbar__item svg {
-        height: 15.5px;
-        width: 15.5px;
-    }
-
-    .toolbar__item--disabled {
-        opacity: .54;
-        cursor: not-allowed;
-    }
-
-    .toolbar__item--win,
-    .toolbar__item--close {
-        padding: 9px 13px;
-        margin: 0;
-        height: 31.5px;
-        border-radius: 0;
-    }
-
-    .toolbar__item--close {
-        padding: 9px 15px;
-    }
-
-    .toolbar__text {
-        color: var(--b3-theme-on-surface);
+        border-radius: var(--b3-border-radius-b);
         overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-        user-select: none;
-        max-width: 120px;
-    }
-
-    svg.toolbar__svg {
-        width: 12px;
-        height: 15.5px;
-        margin: 0 -3px 0 2px;
-        opacity: .54;
-    }
-
-    /* 页签栏（编辑器窗口头部） */
-    .layout-tab-container {
-        display: flex;
-        flex-shrink: 0;
-        user-select: none;
     }
 
     .layout-tab-bar {
-        list-style: none;
-        margin: 0;
-        padding: 0 4px;
         display: flex;
-        align-items: center;
-        position: relative;
-        background-color: var(--b3-theme-background);
-        border-bottom: 1px solid var(--b3-theme-background-light);
-        overflow: hidden;
-    }
-
-    .layout-tab-bar--readonly {
-        padding: 0 8px;
-    }
-
-    .layout-tab-bar .item {
-        line-height: 22px;
-        cursor: pointer;
-        user-select: none;
-        display: flex;
-        align-items: center;
-        min-height: 29px;
-        position: relative;
-        max-width: 186px;
-        flex-shrink: 0;
-        overflow: hidden;
-        color: var(--b3-theme-on-surface);
-        margin: 6px 4px;
-        border-radius: var(--b3-border-radius);
-        padding: 0;
+        width: 100%;
         box-sizing: border-box;
     }
 
-    .layout-tab-bar .item--focus {
-        background-color: var(--b3-theme-surface-light);
-        box-shadow: 0 0 0 1px var(--b3-border-color) inset;
-    }
-
-    .layout-tab-bar .item--readonly {
-        cursor: default;
-        max-width: none;
-        flex: 1;
-        margin: 6px 0;
-    }
-
-    .item__graphic {
-        padding-left: 8px;
-        height: 16px;
-        width: 16px;
-        flex-shrink: 0;
-    }
-
-    .item__text {
-        padding: 0 8px;
-        white-space: nowrap;
-        overflow: hidden;
-    }
-
-    .item__close {
-        padding-right: 8px;
-        display: flex;
-        align-items: center;
-        opacity: .68;
-    }
-
-    .item__close svg {
-        height: 12px;
-        width: 12px;
-    }
-
-    .block__icon {
-        height: 16px;
-        width: 16px;
-        padding: 6px;
-        border-radius: var(--b3-border-radius);
-        color: var(--b3-theme-on-surface);
-        box-sizing: content-box;
-        flex-shrink: 0;
-    }
-
-    /* 面包屑 */
-    .protyle-breadcrumb {
-        display: flex;
-        align-items: center;
-        padding: 0 8px;
-        min-height: 42px;
-        font-size: 14px;
-        flex-shrink: 0;
-        box-sizing: border-box;
-        background-color: var(--b3-theme-background);
-        border-radius: var(--b3-border-radius-b) var(--b3-border-radius-b) 0 0;
-    }
-
-    .protyle-breadcrumb__arrow {
-        height: 14px;
-        width: 14px;
-        padding: 0 6px;
-        color: var(--b3-theme-on-surface);
-    }
-
-    .protyle-breadcrumb__text {
-        padding: 0 4px;
-    }
-
-    .protyle-breadcrumb__space {
-        flex: 1;
-    }
-
-    /* 正文 */
     .protyle-content {
         overflow: hidden;
         flex: 1;
-        /* 与思源一致：内容栏宽 760px 居中 */
-        --protyle-padding: 132px;
-        /* 截图取「已滚动到文档末尾」的视图：内容贴住内容区底部，顶部超出部分被裁掉 */
+        --protyle-padding: 96px;
         display: flex;
         flex-direction: column;
-        justify-content: flex-end;
+        background-color: var(--b3-theme-background);
     }
 
     .protyle-title {
-        margin: 34px var(--protyle-padding) 0;
+        margin: 24px var(--protyle-padding) 0;
         padding-left: 2px;
-        font-size: var(--b3-font-size-editor);
+        font-size: var(--b3-font-size-editor, 16px);
     }
 
     .protyle-title__input {
         color: var(--b3-theme-on-background);
-        font-size: 2em;
-        font-weight: bold;
-        line-height: 1.625;
+        font-size: 25px;
+        font-weight: 600;
+        line-height: 1.4;
         padding: 0 4px 0 2px;
         box-sizing: border-box;
     }
 
     .protyle-wysiwyg {
-        padding: 16px var(--protyle-padding);
+        padding: 12px var(--protyle-padding);
         box-sizing: border-box;
-        font-size: var(--b3-font-size-editor);
+        font-size: var(--b3-font-size-editor, 16px);
     }
 
     .protyle-wysiwyg .p {
         line-height: 1.625;
         padding: 4px;
         margin: 2px 0;
-        border-radius: var(--b3-border-radius);
     }
 
-    [data-type="NodeCustomBlock"] {
-        min-height: 32px;
-        line-height: 1.625;
-        padding: 4px;
-        margin: 2px 0;
-    }
-
-    [data-type="NodeCustomBlock"] > .custom-block__content > pre {
-        color: var(--b3-theme-on-surface-light);
-        font-family: var(--b3-font-family-code);
-        margin: 0;
-        overflow: auto;
-        padding: 8px;
-        white-space: pre-wrap;
-        word-break: break-word;
-    }
-
-    .protyle-attr {
-        height: 16px;
-    }
-
-    .protyle-gutters {
-        position: absolute;
-        height: 22px;
-        width: 22px;
-    }
-
-    .protyle-gutters__button {
+    #status {
         display: flex;
         align-items: center;
-        justify-content: center;
-        height: 22px;
-        width: 22px;
-        padding: 0;
-        border: 0;
-        border-radius: var(--b3-border-radius);
-        background-color: var(--b3-theme-on-surface);
-        color: var(--b3-theme-surface);
+        width: 100%;
         box-sizing: border-box;
-    }
-
-    .protyle-gutters__button svg {
-        height: 14px;
-        width: 14px;
-    }
-
-    /* 状态栏 */
-    #status {
-        box-sizing: border-box;
-        flex-shrink: 0;
-        height: 32px;
-        line-height: 32px;
-        padding: 0 7px;
-        display: flex;
-        background-color: var(--b3-theme-background);
-    }
-
-    .status__msg {
-        color: var(--b3-theme-on-surface);
-        white-space: nowrap;
-        overflow: hidden;
-        padding-left: 5px;
-        font-size: 12px;
     }
 
     .status__counter {
+        margin-left: auto;
         display: flex;
-        flex-shrink: 0;
-        font-size: 12px;
+        gap: 12px;
+        padding-right: 8px;
     }
 
-    /* 插件对话框：思源把对话框居中显示在自己的遮罩上 */
     .b3-dialog {
-        position: fixed;
-        inset: 0;
-        display: flex;
-        align-items: center;
-        justify-content: center;
         z-index: 300;
     }
-
-    /* ===== 按钮块里的按钮：类名与思源原生按钮完全一致，这里只对齐界面字号（见 src/index.scss） ===== */
-    [data-type="NodeCustomBlock"][data-info^="button-in-siyuan"] .b3-button {
-        font-size: var(--b3-font-size);
-        width: auto;
-        min-width: 200px;
-    }
-
-    /* 选中的图标保持自己的配色（见 src/index.scss 的 .bis-icon-button） */
-    .bis-icon-button .svg {
-        color: var(--b3-theme-on-background);
-    }
-
-    /* 代码编辑弹窗的正文与编辑区（见 src/index.scss 的 [data-bis="editor-body"] 与 .bis-code）：
-       正文是纵向 flex，编辑区填满剩下的空间，窗口多大编辑区就多大 */
-    [data-bis="editor-body"] {
-        display: flex;
-        flex-direction: column;
-    }
-
-    [data-bis="editor-body"] > * {
-        flex-shrink: 0;
-    }
-
-    .bis-code {
-        position: relative;
-        display: flex;
-        flex: 1 0 0;
-        flex-direction: column;
-        min-height: 100px;
-    }
-
-    /* 原生拖拽角外侧补的那一小块命中区（不可见，只影响鼠标能不能抓住角） */
-    .bis-code__corner {
-        position: absolute;
-        right: -16px;
-        bottom: -16px;
-        width: 16px;
-        height: 16px;
-        cursor: ns-resize;
-    }
-
-    /* 编辑窗口里的色板（见 src/index.scss 的 .bis-button-colors）；
-       方块本身是思源自己的 .color__square（business/_color.scss），这里照抄它的样式 */
-    .bis-button-colors {
-        display: flex;
-        flex-wrap: wrap;
-    }
-
-    .color__square {
-        height: 26px;
-        width: 26px;
-        line-height: 26px;
-        margin: 4px;
-        border: 0;
-        box-shadow: 0 0 0 1px var(--b3-list-hover) inset;
-        display: flex;
-        align-items: center;
-        flex-direction: column;
-        justify-content: center;
-        background-color: var(--b3-theme-background);
-        padding: 0;
-        border-radius: var(--b3-border-radius);
-        font-size: 16px;
-        font-weight: 500;
-        user-select: none;
-    }
-
-    .color__square--current {
-        box-shadow: 0 0 0 2px var(--b3-menu-background) inset, 0 0 0 3px var(--b3-list-hover);
-    }
-
-    /* 编辑窗口里指向 JavaScript 文档的入口（见 src/index.scss 的 .bis-docs-link） */
-    .bis-docs-link {
-        padding: 0;
-        border: 0;
-        background-color: transparent;
-        color: var(--b3-theme-primary);
-        font-family: inherit;
-        font-size: var(--b3-font-size);
-        text-align: left;
-        cursor: pointer;
-    }
-
-    /* CodeMirror 的样式不手写：见下面由真实编辑器导出的 CSS 快照 */
 </style>
 <!-- editor-css:start 由 scripts/snapshot-editor.mjs 生成，勿手改 -->
 <style>
@@ -816,185 +309,81 @@
 </style>
 <!-- editor-css:end -->
 </head>
-<body>
-<svg xmlns="http://www.w3.org/2000/svg" style="position:absolute;width:0;height:0;overflow:hidden">
-    <defs>
-      <symbol id="iconDown" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-      <path d="m6 9 6 6 6-6"/>
-      </symbol>
-      <symbol id="iconCloudSucc" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-      <path d="m17 15-5.5 5.5L9 18"/><path d="M5.516 16.07A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 3.501 7.327"/>
-      </symbol>
-      <symbol id="iconPlugin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M15.39 4.39a1 1 0 0 0 1.68-.474 2.5 2.5 0 1 1 3.014 3.015 1 1 0 0 0-.474 1.68l1.683 1.682a2.414 2.414 0 0 1 0 3.414L19.61 15.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014 3.015 1 1 0 0 1 .474 1.68l-1.683 1.682a2.414 2.414 0 0 1-3.414 0L8.61 19.61a1 1 0 0 0-1.68.474 2.5 2.5 0 1 1-3.014-3.015 1 1 0 0 0 .474-1.68l-1.683-1.682a2.414 2.414 0 0 1 0-3.414L4.39 8.61a1 1 0 0 1 1.68.474 2.5 2.5 0 1 0 3.014-3.015 1 1 0 0 1-.474-1.68l1.683-1.682a2.414 2.414 0 0 1 3.414 0z"/>
-      </symbol>
-      <symbol id="iconTerminal" viewBox="1 1 22 22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-      <path d="m7 11 2-2-2-2"/><path d="M11 13h4"/><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/>
-      </symbol>
-      <symbol id="iconSearch" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-      <path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>
-      </symbol>
-      <symbol id="iconZoomOut" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-      <circle cx="11" cy="11" r="8"/><line x1="21" x2="16.65" y1="21" y2="16.65"/><line x1="8" x2="14" y1="11" y2="11"/>
-      </symbol>
-      <symbol id="iconLight" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-      <circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>
-      </symbol>
-      <symbol id="iconMore" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-      <circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/>
-      </symbol>
-      <symbol id="iconMin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M5 12h14"/>
-      </symbol>
-      <symbol id="iconMax" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-      <rect width="18" height="18" x="3" y="3" rx="2"/>
-      </symbol>
-      <symbol id="iconClose" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M18 6 6 18"/><path d="m6 6 12 12"/>
-      </symbol>
-      <symbol id="iconCloseRound" viewBox="30 -930 900 900">
-    <path d="m480-437.85 122.92 122.93q8.31 8.3 20.89 8.5 12.57.19 21.27-8.5 8.69-8.7 8.69-21.08 0-12.38-8.69-21.08L522.15-480l122.93-122.92q8.3-8.31 8.5-20.89.19-12.57-8.5-21.27-8.7-8.69-21.08-8.69-12.38 0-21.08 8.69L480-522.15 357.08-645.08q-8.31-8.3-20.89-8.5-12.57-.19-21.27 8.5-8.69 8.7-8.69 21.08 0 12.38 8.69 21.08L437.85-480 314.92-357.08q-8.3 8.31-8.5 20.89-.19 12.57 8.5 21.27 8.7 8.69 21.08 8.69 12.38 0 21.08-8.69L480-437.85Zm.07 337.85q-78.84 0-148.21-29.92t-120.68-81.21q-51.31-51.29-81.25-120.63Q100-401.1 100-479.93q0-78.84 29.92-148.21t81.21-120.68q51.29-51.31 120.63-81.25Q401.1-860 479.93-860q78.84 0 148.21 29.92t120.68 81.21q51.31 51.29 81.25 120.63Q860-558.9 860-480.07q0 78.84-29.92 148.21t-81.21 120.68q-51.29 51.31-120.63 81.25Q558.9-100 480.07-100Z"/>
-  </symbol>
-      <symbol id="iconFile" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/>
-      </symbol>
-      <symbol id="iconAdd" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M5 12h14"/><path d="M12 5v14"/>
-      </symbol>
-      <symbol id="iconUndo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/>
-      </symbol>
-      <symbol id="iconRedo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M21 7v6h-6"/><path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3l3 2.7"/>
-      </symbol>
-      <symbol id="iconLink" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
-      </symbol>
-      <symbol id="iconCirclePlay" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M9 9.003a1 1 0 0 1 1.517-.859l4.997 2.997a1 1 0 0 1 0 1.718l-4.997 2.997A1 1 0 0 1 9 14.996z"/><circle cx="12" cy="12" r="10"/>
-      </symbol>
-      <symbol id="iconHideDock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M15 10V9"/><path d="M15 15v-1"/><path d="M15 21v-2"/><path d="M15 5V3"/><path d="M9 10V9"/><path d="M9 15v-1"/><path d="M9 21v-2"/><path d="M9 5V3"/><rect x="3" y="3" width="18" height="18" rx="2"/>
-      </symbol>
-      <symbol id="iconHelp" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-      <circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>
-      </symbol>
-    </defs>
-  </svg>
-
+<body class="body--win32">
 <!-- 顶栏 -->
-<div id="toolbar">
-    <div id="barWorkspace" class="toolbar__item" aria-label="主菜单">
-        <span class="toolbar__text">我的工作空间</span>
-        <svg class="toolbar__svg"><use xlink:href="#iconDown"></use></svg>
-    </div>
-    <div class="fn__flex-1"></div>
-    <div id="toolbarTitle" class="toolbar__item" aria-label="账户">
-        <svg><use xlink:href="#iconCloudSucc"></use></svg>
-    </div>
-    <div id="barPlugins" class="toolbar__item" aria-label="插件">
-        <svg><use xlink:href="#iconPlugin"></use></svg>
-    </div>
-    <div id="barCommand" class="toolbar__item" aria-label="命令面板">
-        <svg><use xlink:href="#iconTerminal"></use></svg>
-    </div>
-    <div id="barSearch" class="toolbar__item" aria-label="全局搜索">
-        <svg><use xlink:href="#iconSearch"></use></svg>
-    </div>
-    <div id="barZoom" class="toolbar__item" aria-label="缩放">
-        <svg><use xlink:href="#iconZoomOut"></use></svg>
-    </div>
-    <div id="barMode" class="toolbar__item" aria-label="外观模式">
-        <svg><use xlink:href="#iconLight"></use></svg>
-    </div>
-    <div id="barMore" class="toolbar__item" aria-label="更多">
-        <svg><use xlink:href="#iconMore"></use></svg>
-    </div>
+<div id="toolbar" class="toolbar fn__flex">
+    <div class="toolbar__item"><span class="toolbar__text">SiYuan</span><svg class="toolbar__svg"><use xlink:href="#iconDown"></use></svg></div>
+    <div class="toolbar__item"><svg><use xlink:href="#iconCloudSucc"></use></svg></div>
+    <div class="toolbar__item"><svg><use xlink:href="#iconCalendarPlus"></use></svg></div>
+    <div class="toolbar__item"><svg><use xlink:href="#iconRiffCard"></use></svg></div>
+    <div class="toolbar__item toolbar__item--disabled"><svg><use xlink:href="#iconBack"></use></svg></div>
+    <div class="toolbar__item toolbar__item--disabled"><svg><use xlink:href="#iconForward"></use></svg></div>
+    <div id="drag" class="fn__flex-1 fn__ellipsis">按钮块示例</div>
+    <div class="toolbar__item"><svg><use xlink:href="#iconPlugin"></use></svg></div>
+    <div class="toolbar__item"><svg><use xlink:href="#iconTerminal"></use></svg></div>
+    <div class="toolbar__item"><svg><use xlink:href="#iconSearch"></use></svg></div>
+    <div class="toolbar__item"><svg><use xlink:href="#iconLight"></use></svg></div>
+    <div class="toolbar__item"><svg><use xlink:href="#iconMore"></use></svg></div>
     <div class="fn__flex" id="windowControls">
         <div class="toolbar__item toolbar__item--win" aria-label="最小化"><svg><use xlink:href="#iconMin"></use></svg></div>
         <div class="toolbar__item toolbar__item--win" aria-label="最大化"><svg><use xlink:href="#iconMax"></use></svg></div>
-        <div class="toolbar__item toolbar__item--close" aria-label="关闭"><svg><use xlink:href="#iconClose"></use></svg></div>
+        <div class="toolbar__item toolbar__item--win toolbar__item--close" aria-label="关闭"><svg><use xlink:href="#iconClose"></use></svg></div>
     </div>
 </div>
 
-<!-- 页签栏 -->
-<div class="layout-tab-container">
-    <ul class="layout-tab-bar">
-        <li class="item item--focus">
-            <svg class="item__graphic"><use xlink:href="#iconFile"></use></svg>
-            <span class="item__text">按钮块示例</span>
-            <span class="item__close"><svg class="svg"><use xlink:href="#iconClose"></use></svg></span>
-        </li>
-    </ul>
-    <ul class="layout-tab-bar layout-tab-bar--readonly fn__flex-1">
-        <li class="item item--readonly">
-            <span class="block__icon" aria-label="新建文档"><svg><use xlink:href="#iconAdd"></use></svg></span>
-            <span class="fn__flex-1"></span>
-            <span class="block__icon" aria-label="切换页签"><svg><use xlink:href="#iconDown"></use></svg></span>
-        </li>
-    </ul>
-</div>
-
-<!-- 面包屑 -->
-<div class="protyle-breadcrumb">
-    <svg class="protyle-breadcrumb__arrow"><use xlink:href="#iconFile"></use></svg>
-    <span class="protyle-breadcrumb__text">按钮块示例</span>
-    <span class="protyle-breadcrumb__space"></span>
-    <svg class="block__icon"><use xlink:href="#iconUndo"></use></svg>
-    <svg class="block__icon"><use xlink:href="#iconRedo"></use></svg>
-    <svg class="block__icon"><use xlink:href="#iconMore"></use></svg>
-</div>
-
-<!-- 正文（截图取「已滚动到文档末尾」的视图，上半部分被对话框遮住） -->
-<div class="protyle-content">
-    <div class="protyle-title">
-        <div class="protyle-title__input">按钮块示例</div>
+<!-- 主工作区：左侧停靠栏 + 中间文档页签 -->
+<div class="layout">
+    <div class="dock">
+        <div class="dock__item dock__item--active"><svg><use xlink:href="#iconFiles"></use></svg></div>
+        <div class="dock__item"><svg><use xlink:href="#iconOutline"></use></svg></div>
+        <div class="dock__item"><svg><use xlink:href="#iconInbox"></use></svg></div>
+        <div class="dock__split"></div>
+        <div class="dock__item"><svg><use xlink:href="#iconBookmark"></use></svg></div>
+        <div class="dock__item"><svg><use xlink:href="#iconTag"></use></svg></div>
+        <div class="dock__split"></div>
+        <div class="dock__item"><svg><use xlink:href="#iconSparkles"></use></svg></div>
+        <div class="dock__item"><svg><use xlink:href="#iconGraph"></use></svg></div>
     </div>
-    <div class="protyle-wysiwyg">
-        <div class="p" data-node-id="20260101000000-p00001">按钮块把思源原生样式的按钮放进文档里，点击即可跳转链接或运行 JavaScript。</div>
-        <div class="p" data-node-id="20260101000000-p00002">在文档里输入 <span class="ft__on-surface">/按钮块</span> 回车即可插入，块内容本身是一段纯 JSON，只有插件启用时才会渲染成按钮。</div>
-        <div class="p" data-node-id="20260101000000-p00003">点击块图标打开块菜单，<span class="ft__on-surface">插件</span> &gt; <span class="ft__on-surface">编辑按钮块</span> 可以修改按钮文本、图标与操作。</div>
-        <div class="p" data-node-id="20260101000000-p00004">按钮的宽度、字号、圆角、悬浮与按下效果都来自思源自身的样式，与设置面板里的按钮完全一致。</div>
-        <div class="p" data-node-id="20260101000000-p00005">按钮图标从当前界面可用的 SVG 图标里选，也可以不设置图标。</div>
-        <div class="p" data-node-id="20260101000000-p00006">链接跳转支持任意写法：http(s)、siyuan://blocks/&lt;块 ID&gt;、assets/&lt;资源路径&gt;、mailto: 以及系统注册的其他协议。</div>
-        <div class="p" data-node-id="20260101000000-p00007">JavaScript 操作在页面上下文里执行，能力与思源的 JavaScript 代码片段一致，支持 await。</div>
-        <div class="p" data-node-id="20260101000000-p00008">代码编辑器带行号、语法高亮与补全，配色跟随「设置 - 外观 - 代码高亮」里选择的方案。</div>
-        <div class="p" data-node-id="20260101000000-p00101">只有光标位于按钮块上时，块菜单里才会出现 <span class="ft__on-surface">插件</span> &gt; <span class="ft__on-surface">编辑按钮块</span>，其他块不受影响。</div>
-        <div class="p" data-node-id="20260101000000-p00102">移动端同样可以插入与编辑按钮块，界面结构与桌面端一致。</div>
-        <div class="p" data-node-id="20260101000000-p00103">发布服务上本插件被禁用，发布页面显示的是按钮块的原始 JSON 内容。</div>
-        <div class="p" data-node-id="20260101000000-p00009">下面是已经配置好的两个按钮：</div>
-        <div data-type="NodeCustomBlock" data-info="button-in-siyuan/button" data-node-id="20260101000000-b00001" contenteditable="false">
-            <div class="custom-block__content">
-                <button type="button" class="b3-button b3-button--outline fn__size200"><svg><use xlink:href="#iconLink"></use></svg>打开思源官网</button>
+    <div class="layout__center">
+        <ul class="layout-tab-bar fn__flex">
+            <li class="item item--focus">
+                <svg class="item__graphic"><use xlink:href="#iconFile"></use></svg>
+                <span class="item__text">按钮块示例</span>
+                <span class="item__close"><svg class="svg"><use xlink:href="#iconClose"></use></svg></span>
+            </li>
+        </ul>
+        <div class="protyle-content">
+            <div class="protyle-title">
+                <div class="protyle-title__input">按钮块示例</div>
             </div>
-            <div class="protyle-attr" contenteditable="false"></div>
-        </div>
-        <div data-type="NodeCustomBlock" data-info="button-in-siyuan/button" data-node-id="20260101000000-b00002" contenteditable="false">
-            <div class="custom-block__content">
-                <button type="button" class="b3-button b3-button--outline fn__size200"><svg><use xlink:href="#iconCirclePlay"></use></svg>统计当前文档字数</button>
+            <div class="protyle-wysiwyg">
+                <div class="p">按钮块把思源原生样式的按钮放进文档里，点击即可跳转链接或运行 JavaScript。</div>
+                <div data-type="NodeCustomBlock" data-info="button-in-siyuan/button" contenteditable="false">
+                    <div class="custom-block__content">
+                        <button type="button" class="b3-button b3-button--outline fn__size200"><svg><use xlink:href="#iconLink"></use></svg>打开思源官网</button>
+                    </div>
+                </div>
+                <div data-type="NodeCustomBlock" data-info="button-in-siyuan/button" contenteditable="false">
+                    <div class="custom-block__content">
+                        <button type="button" class="b3-button b3-button--outline fn__size200"><svg><use xlink:href="#iconCirclePlay"></use></svg>统计当前文档字数</button>
+                    </div>
+                </div>
             </div>
-            <div class="protyle-attr" contenteditable="false"></div>
         </div>
     </div>
 </div>
 
 <!-- 状态栏 -->
-<div id="status">
-    <div class="toolbar__item" aria-label="停靠栏"><svg><use xlink:href="#iconHideDock"></use></svg></div>
-    <div class="status__msg"></div>
-    <div class="fn__flex-1"></div>
-    <div class="status__counter">
-        <span class="ft__on-surface">字数</span>&nbsp;486<span class="fn__space"></span>
-        <span class="ft__on-surface">块</span>&nbsp;15<span class="fn__space"></span>
-    </div>
-    <div class="toolbar__item" aria-label="帮助"><svg><use xlink:href="#iconHelp"></use></svg></div>
+<div id="status" class="status fn__flex">
+    <span class="status__msg">已同步</span>
+    <span class="status__counter"><span>486 字</span><span>15 块</span></span>
 </div>
 
 <!-- 「编辑按钮块」对话框（src/ui/dialogs/editDialog.ts + src/editor/codeEditor.ts 渲染的真实结构，操作选的是 JavaScript） -->
-<div class="b3-dialog">
+<div class="b3-dialog b3-dialog--open">
     <div class="b3-dialog__scrim"></div>
-    <div role="dialog" aria-modal="true" tabindex="-1" class="b3-dialog__container" style="width:min(760px, 92vw);height:min(84vh, 720px);left:auto;top:auto">
-        <svg class="b3-dialog__close fn__none"><use xlink:href="#iconCloseRound"></use></svg>
+    <div role="dialog" aria-modal="true" tabindex="-1" class="b3-dialog__container" style="width:740px;height:620px;left:auto;top:auto">
+        <svg class="b3-dialog__close"><use xlink:href="#iconCloseRound"></use></svg>
         <div class="resize__move b3-dialog__header">编辑按钮块</div>
         <div class="b3-dialog__body">
             <div class="b3-dialog__content" data-bis="editor-body">
@@ -1056,5 +445,6 @@
         <div class="resize__rd"></div><div class="resize__ld"></div><div class="resize__lt"></div><div class="resize__rt"></div><div class="resize__r"></div><div class="resize__d"></div><div class="resize__t"></div><div class="resize__l"></div>
     </div>
 </div>
+<script src="icon.js"></script>
 </body>
 </html>
