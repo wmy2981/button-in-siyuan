@@ -4,7 +4,7 @@
 
 Insert native SiYuan buttons into documents, with text, a built-in icon and a link, command or JavaScript action.
 
-![preview](https://gcore.jsdelivr.net/gh/wmy2981/button-in-siyuan@f6cae6d/assets/preview.png)
+![preview](https://gcore.jsdelivr.net/gh/wmy2981/button-in-siyuan@main/assets/preview.png)
 
 ## Features
 

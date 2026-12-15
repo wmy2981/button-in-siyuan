@@ -4,7 +4,7 @@
 
 在文档中插入思源原生样式的按钮块，可设置文本、内置图标，支持链接跳转、思源命令或 JavaScript 操作。
 
-![预览](https://gcore.jsdelivr.net/gh/wmy2981/button-in-siyuan@f6cae6d/assets/preview.png)
+![预览](https://gcore.jsdelivr.net/gh/wmy2981/button-in-siyuan@main/assets/preview.png)
 
 ## 功能
 
