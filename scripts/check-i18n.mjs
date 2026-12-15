@@ -3,7 +3,7 @@
 // 思源只会加载当前语言的那一份文案文件（缺失时按 en、zh-CN 依次回落），所以任何一份缺键都会在
 // 某个语言下显示成空字符串；加了键忘了补另一份文件，这个脚本会直接失败。
 //
-// 用法：node scripts/check-i18n.mjs（已挂在 npm run check 上）
+// 用法：node scripts/check-i18n.mjs（已挂在 pnpm run check 上）
 import fs from "node:fs";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
