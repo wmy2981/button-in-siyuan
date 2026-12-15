@@ -1,6 +1,6 @@
 {
   "name": "button-in-siyuan",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Insert native SiYuan button blocks into documents",
   "scripts": {
     "dev": "vite build --mode development --watch",
