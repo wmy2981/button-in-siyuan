@@ -63,6 +63,62 @@ const LONG_PRESS_MOVE_TOLERANCE = 8;
 const DOC_CONTENT_CMDS = new Set(["transactions", "reloadProtyle", "reload", "setAttr"]);
 const DOC_TREE_CMDS = new Set(["moveDoc", "removeDoc", "rename", "reloadFiletree", "createDoc", "remove"]);
 
+const MOTION_EASING = "cubic-bezier(0, 0, .2, 1)";
+const FLIP_MAX_DISTANCE = 600;
+const DROP_INDICATOR_CLASSES = [
+    "bis-sidebar__button--drop-before",
+    "bis-sidebar__button--drop-after",
+    "bis-sidebar__group--drop-before",
+    "bis-sidebar__group--drop-after",
+    "bis-sidebar__group--drop-target",
+] as const;
+const DROP_INDICATOR_SELECTOR = DROP_INDICATOR_CLASSES.map((name) => `.${name}`).join(", ");
+const DRAGGING_CLASSES = [
+    "bis-sidebar__button--dragging",
+    "bis-sidebar__group--dragging",
+] as const;
+const DRAGGING_SELECTOR = DRAGGING_CLASSES.map((name) => `.${name}`).join(", ");
+
+interface IRenderOptions {
+    animateLayout?: boolean;
+}
+
+type TEmptyKind = "" | "empty" | "search-empty";
+
+interface IFlipRect {
+    left: number;
+    top: number;
+}
+
+const prefersReducedMotion = () =>
+    typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+const safeAnimate = (
+    element: Element | null | undefined,
+    keyframes: Keyframe[] | PropertyIndexedKeyframes,
+    options: KeyframeAnimationOptions,
+) => {
+    if (!element || prefersReducedMotion() || typeof element.animate !== "function") {
+        return;
+    }
+    element.animate(keyframes, options);
+};
+
+const createCollapseWrapper = (isCollapsed: boolean) => {
+    const collapse = document.createElement("div");
+    collapse.className = "bis-sidebar__collapse";
+    collapse.dataset.bis = "group-collapse";
+    collapse.inert = isCollapsed;
+    collapse.setAttribute("aria-hidden", String(isCollapsed));
+    const inner = document.createElement("div");
+    inner.className = "bis-sidebar__collapse-inner";
+    const list = document.createElement("div");
+    list.className = "bis-sidebar__buttons";
+    inner.append(list);
+    collapse.append(inner);
+    return {collapse, list};
+};
+
 interface ICurrentNoteButton {
     id: string;
     config: IButtonConfig;
@@ -245,7 +301,7 @@ export class SidebarController {
     private container?: HTMLElement;
     private bodyElement?: HTMLElement;
     private searchInput?: HTMLInputElement;
-    private clearSearchButton?: HTMLElement;
+    private clearSearchButton?: HTMLButtonElement;
     private showAllButton?: HTMLButtonElement;
 
     private data: ISidebarData = emptySidebarData();
@@ -253,6 +309,11 @@ export class SidebarController {
     private collapsed: Set<string> = new Set();
     private showAll = false;
     private searchKeyword = "";
+    private hasRendered = false;
+    private prevSectionKeys = new Set<string>();
+    private prevButtonKeys = new Set<string>();
+    private prevCollapsed = new Map<string, boolean>();
+    private prevEmptyKind: TEmptyKind = "";
 
     private activeDoc?: IActiveDoc;
     private activeProtyle?: IProtyle;
@@ -285,6 +346,7 @@ export class SidebarController {
         this.collapsed = loadCollapsedSections();
         this.showAll = false;
         this.searchKeyword = "";
+        this.resetRenderSnapshot();
 
         container.classList.add("fn__flex-column", "bis-sidebar");
         container.replaceChildren();
@@ -352,8 +414,10 @@ export class SidebarController {
 
         const clearButton = document.createElement("button");
         clearButton.type = "button";
-        clearButton.className = "b3-form__icon-clear bis-sidebar__search-clear fn__none";
+        clearButton.className = "b3-form__icon-clear bis-sidebar__search-clear";
         clearButton.dataset.bis = "clear-search";
+        clearButton.tabIndex = -1;
+        clearButton.setAttribute("aria-hidden", "true");
         clearButton.setAttribute("aria-label", i18n.sidebarClearSearch);
         clearButton.title = i18n.sidebarClearSearch;
         clearButton.append(createSvgIcon("iconCloseRound"));
@@ -371,8 +435,8 @@ export class SidebarController {
 
         const onSearchInput = () => {
             this.searchKeyword = searchInput.value;
-            clearButton.classList.toggle("fn__none", !this.searchKeyword);
-            this.render();
+            this.updateClearSearchButton();
+            this.render({animateLayout: true});
         };
         const onClearSearch = () => {
             this.clearSearch();
@@ -380,7 +444,13 @@ export class SidebarController {
         const onToggleShowAll = () => {
             this.showAll = !this.showAll;
             this.updateShowAllButton();
-            this.render();
+            this.render({animateLayout: true});
+        };
+        const onBodyDragLeave = (event: DragEvent) => {
+            const related = event.relatedTarget as Node | null;
+            if (!related || !body.contains(related)) {
+                this.clearDropIndicators();
+            }
         };
         const onNewGroup = () => this.openGroupEditor();
         const onNewButton = () => this.openCustomButtonEditor();
@@ -388,6 +458,7 @@ export class SidebarController {
         searchInput.addEventListener("input", onSearchInput);
         clearButton.addEventListener("click", onClearSearch);
         showAllButton.addEventListener("click", onToggleShowAll);
+        body.addEventListener("dragleave", onBodyDragLeave);
         newGroupButton.addEventListener("click", onNewGroup);
         newButtonButton.addEventListener("click", onNewButton);
 
@@ -395,6 +466,7 @@ export class SidebarController {
             searchInput.removeEventListener("input", onSearchInput);
             clearButton.removeEventListener("click", onClearSearch);
             showAllButton.removeEventListener("click", onToggleShowAll);
+            body.removeEventListener("dragleave", onBodyDragLeave);
             newGroupButton.removeEventListener("click", onNewGroup);
             newButtonButton.removeEventListener("click", onNewButton);
         });
@@ -432,7 +504,7 @@ export class SidebarController {
             this.lastSavedRaw = raw;
             await this.refreshDocTargets();
             if (this.mounted && seq === this.configSeq) {
-                this.render();
+                this.render({animateLayout: true});
             }
         } catch (error) {
             log.error("failed to load sidebar config", {error});
@@ -492,6 +564,7 @@ export class SidebarController {
             this.destroyTimer = 0;
         }
         this.dragState = null;
+        this.resetRenderSnapshot();
         this.container = undefined;
         this.bodyElement = undefined;
         this.searchInput = undefined;
@@ -507,6 +580,14 @@ export class SidebarController {
     private disposeItemCleanups() {
         this.itemCleanups.forEach((dispose) => dispose());
         this.itemCleanups = [];
+    }
+
+    private resetRenderSnapshot() {
+        this.hasRendered = false;
+        this.prevSectionKeys.clear();
+        this.prevButtonKeys.clear();
+        this.prevCollapsed.clear();
+        this.prevEmptyKind = "";
     }
 
     private bindEventBus() {
@@ -582,7 +663,7 @@ export class SidebarController {
             }
             void Promise.all(tasks).then(() => {
                 if (this.mounted) {
-                    this.render();
+                    this.render({animateLayout: true});
                 }
             });
         }, REFRESH_DEBOUNCE_MS);
@@ -595,10 +676,10 @@ export class SidebarController {
         const currentRoot = this.activeDoc?.rootID || "";
         if (currentRoot !== previousRoot) {
             this.currentNoteButtons = [];
-            this.render();
+            this.render({animateLayout: true});
             void this.refreshCurrentNoteButtons().then(() => {
                 if (this.mounted) {
-                    this.render();
+                    this.render({animateLayout: true});
                 }
             });
         } else if (this.activeDoc?.path !== previousPath || currentRoot) {
@@ -817,7 +898,7 @@ export class SidebarController {
                 this.lastSavedRaw = raw;
                 await this.refreshDocTargets();
                 if (this.mounted) {
-                    this.render();
+                    this.render({animateLayout: true});
                 }
                 return true;
             } catch (error) {
@@ -832,13 +913,23 @@ export class SidebarController {
         return task;
     }
 
+    private updateClearSearchButton() {
+        if (!this.clearSearchButton) {
+            return;
+        }
+        const visible = Boolean(this.searchKeyword);
+        this.clearSearchButton.classList.toggle("bis-sidebar__search-clear--visible", visible);
+        this.clearSearchButton.setAttribute("aria-hidden", String(!visible));
+        this.clearSearchButton.tabIndex = visible ? 0 : -1;
+    }
+
     private clearSearch() {
         this.searchKeyword = "";
         if (this.searchInput) {
             this.searchInput.value = "";
         }
-        this.clearSearchButton?.classList.add("fn__none");
-        this.render();
+        this.updateClearSearchButton();
+        this.render({animateLayout: true});
     }
 
     private updateShowAllButton() {
@@ -851,17 +942,44 @@ export class SidebarController {
         const label = this.showAll ? i18n.sidebarShowMatchedGroups : i18n.sidebarShowAllGroups;
         this.showAllButton.setAttribute("aria-label", label);
         this.showAllButton.title = label;
-        this.showAllButton.replaceChildren(createSvgIcon(this.showAll ? "iconEye" : "iconEyeoff"));
+        const icon = createSvgIcon(this.showAll ? "iconEye" : "iconEyeoff");
+        this.showAllButton.replaceChildren(icon);
+        safeAnimate(icon, [
+            {opacity: 0.4, transform: "scale(.85)"},
+            {opacity: 1, transform: "scale(1)"},
+        ], {duration: 150, easing: MOTION_EASING});
     }
 
     private toggleSection(sectionKey: string) {
-        if (this.collapsed.has(sectionKey)) {
-            this.collapsed.delete(sectionKey);
-        } else {
+        const isCollapsed = !this.collapsed.has(sectionKey);
+        if (isCollapsed) {
             this.collapsed.add(sectionKey);
+        } else {
+            this.collapsed.delete(sectionKey);
         }
         saveCollapsedSections(this.collapsed);
-        this.render();
+        this.prevCollapsed.set(sectionKey, isCollapsed);
+
+        // 原地切换折叠态，避免整块重建导致箭头旋转与展开过渡失效、键盘焦点丢失
+        const section = this.bodyElement
+            ? Array.from(this.bodyElement.children).find(
+                (child): child is HTMLElement => child instanceof HTMLElement && child.dataset.bisSection === sectionKey,
+            )
+            : undefined;
+        if (!section) {
+            this.render();
+            return;
+        }
+        section.classList.toggle("bis-sidebar__group--collapsed", isCollapsed);
+        const header = section.querySelector<HTMLElement>('[data-bis="group-header"]');
+        header?.setAttribute("aria-expanded", String(!isCollapsed));
+        const arrow = header?.querySelector<HTMLElement>(".bis-sidebar__arrow");
+        arrow?.classList.toggle("bis-sidebar__arrow--open", !isCollapsed);
+        const collapse = section.querySelector<HTMLElement>('[data-bis="group-collapse"]');
+        if (collapse) {
+            collapse.inert = isCollapsed;
+            collapse.setAttribute("aria-hidden", String(isCollapsed));
+        }
     }
 
     /** 移动端安全模式下打开弹窗前隐藏下层侧边栏，关闭时恢复（见 src/ui/safeMode.ts）。 */
@@ -972,7 +1090,7 @@ export class SidebarController {
                     }
                     await this.refreshCurrentNoteButtons();
                     if (this.mounted) {
-                        this.render();
+                        this.render({animateLayout: true});
                     }
                 } catch (error) {
                     log.error("failed to delete current note button block", {blockID: item.id, error});
@@ -1221,25 +1339,35 @@ export class SidebarController {
         };
     }
 
-    private clearDropIndicators() {
+    private clearDropIndicators(includeDragging = false) {
         if (!this.bodyElement) {
             return;
         }
-        this.bodyElement.querySelectorAll(
-            ".bis-sidebar__button--drop-before, .bis-sidebar__button--drop-after, " +
-            ".bis-sidebar__group--drop-before, .bis-sidebar__group--drop-after, " +
-            ".bis-sidebar__group--drop-target, .bis-sidebar__button--dragging, .bis-sidebar__group--dragging",
-        ).forEach((element) => {
-            element.classList.remove(
-                "bis-sidebar__button--drop-before",
-                "bis-sidebar__button--drop-after",
-                "bis-sidebar__group--drop-before",
-                "bis-sidebar__group--drop-after",
-                "bis-sidebar__group--drop-target",
-                "bis-sidebar__button--dragging",
-                "bis-sidebar__group--dragging",
-            );
+        this.bodyElement.querySelectorAll(DROP_INDICATOR_SELECTOR).forEach((element) => {
+            element.classList.remove(...DROP_INDICATOR_CLASSES);
         });
+        if (includeDragging) {
+            this.bodyElement.querySelectorAll(DRAGGING_SELECTOR).forEach((element) => {
+                element.classList.remove(...DRAGGING_CLASSES);
+            });
+        }
+    }
+
+    /** 仅在指示目标或位置变化时切换类名，避免 dragover 高频触发导致闪烁与丢失拖拽态。 */
+    private setDropIndicator(target: Element | null, className: (typeof DROP_INDICATOR_CLASSES)[number]) {
+        if (!this.bodyElement) {
+            return;
+        }
+        if (target?.classList.contains(className)) {
+            this.bodyElement.querySelectorAll(DROP_INDICATOR_SELECTOR).forEach((element) => {
+                if (element !== target) {
+                    element.classList.remove(...DROP_INDICATOR_CLASSES);
+                }
+            });
+            return;
+        }
+        this.clearDropIndicators();
+        target?.classList.add(className);
     }
 
     private buildNativeButton(config: IButtonConfig) {
@@ -1376,8 +1504,7 @@ export class SidebarController {
             if (event.dataTransfer) {
                 event.dataTransfer.dropEffect = "move";
             }
-            this.clearDropIndicators();
-            element.closest(".bis-sidebar__group")?.classList.add("bis-sidebar__group--drop-target");
+            this.setDropIndicator(element.closest(".bis-sidebar__group"), "bis-sidebar__group--drop-target");
         });
         element.addEventListener("drop", (event) => {
             if (this.dragState?.kind !== "button") {
@@ -1387,7 +1514,7 @@ export class SidebarController {
             event.stopPropagation();
             const {buttonId} = this.dragState;
             this.dragState = null;
-            this.clearDropIndicators();
+            this.clearDropIndicators(true);
             void this.commitData(moveButton(this.data, buttonId, targetGroupId));
         });
     }
@@ -1433,7 +1560,7 @@ export class SidebarController {
             });
             button.addEventListener("dragend", () => {
                 this.dragState = null;
-                this.clearDropIndicators();
+                this.clearDropIndicators(true);
             });
             button.addEventListener("dragover", (event) => {
                 if (this.dragState?.kind !== "button" || this.dragState.buttonId === item.id) {
@@ -1446,8 +1573,7 @@ export class SidebarController {
                 }
                 const rect = button.getBoundingClientRect();
                 const before = event.clientX < rect.left + rect.width / 2;
-                this.clearDropIndicators();
-                button.classList.add(before ? "bis-sidebar__button--drop-before" : "bis-sidebar__button--drop-after");
+                this.setDropIndicator(button, before ? "bis-sidebar__button--drop-before" : "bis-sidebar__button--drop-after");
             });
             button.addEventListener("drop", (event) => {
                 if (this.dragState?.kind !== "button" || this.dragState.buttonId === item.id) {
@@ -1459,7 +1585,7 @@ export class SidebarController {
                 const position = event.clientX < rect.left + rect.width / 2 ? "before" : "after";
                 const {buttonId} = this.dragState;
                 this.dragState = null;
-                this.clearDropIndicators();
+                this.clearDropIndicators(true);
                 void this.commitData(moveButton(this.data, buttonId, groupId, item.id, position));
             });
         }
@@ -1495,7 +1621,7 @@ export class SidebarController {
         return button;
     }
 
-    render() {
+    render(options: IRenderOptions = {}) {
         if (!this.bodyElement) {
             return;
         }
@@ -1503,6 +1629,102 @@ export class SidebarController {
         const {i18n} = context;
         const body = this.bodyElement;
         const scrollTop = body.scrollTop;
+        const reducedMotion = prefersReducedMotion();
+        const canEnter = this.hasRendered && !reducedMotion;
+        const shouldFlip = Boolean(options.animateLayout && this.hasRendered && !reducedMotion);
+
+        // 重建前采样可见分组与按钮位置，用于后续 FLIP 位移过渡
+        const prevSectionRects = new Map<string, {left: number; top: number}>();
+        const prevButtonRects = new Map<string, IFlipRect>();
+        if (shouldFlip) {
+            for (const child of Array.from(body.children)) {
+                if (!(child instanceof HTMLElement)) {
+                    continue;
+                }
+                const sectionKey = child.dataset.bisSection;
+                if (!sectionKey) {
+                    continue;
+                }
+                const rect = child.getBoundingClientRect();
+                if (rect.width === 0 && rect.height === 0) {
+                    continue;
+                }
+                prevSectionRects.set(sectionKey, {left: rect.left, top: rect.top});
+                if (child.classList.contains("bis-sidebar__group--collapsed")) {
+                    continue;
+                }
+                child.querySelectorAll<HTMLElement>(".bis-sidebar__button").forEach((button) => {
+                    const key = button.dataset.bisButtonId
+                        ? `btn:${button.dataset.bisButtonId}`
+                        : button.dataset.bisBlockId ? `blk:${button.dataset.bisBlockId}` : "";
+                    if (!key) {
+                        return;
+                    }
+                    const buttonRect = button.getBoundingClientRect();
+                    if (buttonRect.width > 0 || buttonRect.height > 0) {
+                        prevButtonRects.set(key, {left: buttonRect.left, top: buttonRect.top});
+                    }
+                });
+            }
+        }
+
+        const nextSectionKeys = new Set<string>();
+        const nextButtonKeys = new Set<string>();
+        const nextCollapsed = new Map<string, boolean>();
+        const pendingCollapseTransitions: Array<{
+            arrow: HTMLElement | null;
+            collapse: HTMLElement;
+            wasCollapsed: boolean;
+            isCollapsed: boolean;
+        }> = [];
+        const sectionElements = new Map<string, HTMLElement>();
+        const buttonElements: Array<{key: string; sectionKey: string; element: HTMLElement}> = [];
+
+        const registerSection = (
+            section: HTMLElement,
+            sectionKey: string,
+            header: HTMLElement,
+            collapse: HTMLElement,
+            isCollapsed: boolean,
+        ) => {
+            section.dataset.bisSection = sectionKey;
+            if (isCollapsed) {
+                section.classList.add("bis-sidebar__group--collapsed");
+            }
+            const wasVisible = this.prevSectionKeys.has(sectionKey);
+            const wasCollapsed = this.prevCollapsed.get(sectionKey);
+            if (canEnter && !wasVisible) {
+                section.classList.add("bis-sidebar__group--enter");
+            } else if (canEnter && wasVisible && wasCollapsed !== undefined && wasCollapsed !== isCollapsed) {
+                pendingCollapseTransitions.push({
+                    arrow: header.querySelector<HTMLElement>(".bis-sidebar__arrow"),
+                    collapse,
+                    wasCollapsed,
+                    isCollapsed,
+                });
+            }
+            nextSectionKeys.add(sectionKey);
+            nextCollapsed.set(sectionKey, isCollapsed);
+            sectionElements.set(sectionKey, section);
+            return canEnter && !isCollapsed && wasVisible && wasCollapsed === false;
+        };
+
+        const registerButton = (
+            element: HTMLElement,
+            key: string,
+            sectionKey: string,
+            allowButtonEnter: boolean,
+            isCollapsed: boolean,
+        ) => {
+            nextButtonKeys.add(key);
+            if (allowButtonEnter && !this.prevButtonKeys.has(key)) {
+                element.classList.add("bis-sidebar__button--enter");
+            }
+            if (!isCollapsed) {
+                buttonElements.push({key, sectionKey, element});
+            }
+        };
+
         this.disposeItemCleanups();
         body.replaceChildren();
 
@@ -1534,19 +1756,20 @@ export class SidebarController {
                 const isCollapsed = !searching && this.collapsed.has(CURRENT_NOTE_SECTION_KEY);
                 const section = document.createElement("section");
                 section.className = "bis-sidebar__group bis-sidebar__group--current";
-                section.dataset.bisSection = CURRENT_NOTE_SECTION_KEY;
-                section.append(this.renderSectionHeader({
+                const header = this.renderSectionHeader({
                     sectionKey: CURRENT_NOTE_SECTION_KEY,
                     title: i18n.sidebarCurrentNote,
                     isCollapsed,
                     searching,
-                }));
-                if (!isCollapsed) {
-                    const list = document.createElement("div");
-                    list.className = "bis-sidebar__buttons";
-                    matchedCurrent.forEach((item) => list.append(this.renderCurrentNoteButton(item)));
-                    section.append(list);
-                }
+                });
+                const {collapse, list} = createCollapseWrapper(isCollapsed);
+                const allowButtonEnter = registerSection(section, CURRENT_NOTE_SECTION_KEY, header, collapse, isCollapsed);
+                matchedCurrent.forEach((item) => {
+                    const button = this.renderCurrentNoteButton(item);
+                    registerButton(button, `blk:${item.id}`, CURRENT_NOTE_SECTION_KEY, allowButtonEnter, isCollapsed);
+                    list.append(button);
+                });
+                section.append(header, collapse);
                 body.append(section);
             }
         }
@@ -1595,7 +1818,7 @@ export class SidebarController {
                 });
                 header.addEventListener("dragend", () => {
                     this.dragState = null;
-                    this.clearDropIndicators();
+                    this.clearDropIndicators(true);
                 });
                 // 标题栏支持跨分组拖入按钮（包括已折叠分组）
                 this.attachButtonDropZone(header, group.id, searching);
@@ -1610,8 +1833,7 @@ export class SidebarController {
                     }
                     const rect = section.getBoundingClientRect();
                     const before = event.clientY < rect.top + rect.height / 2;
-                    this.clearDropIndicators();
-                    section.classList.add(before ? "bis-sidebar__group--drop-before" : "bis-sidebar__group--drop-after");
+                    this.setDropIndicator(section, before ? "bis-sidebar__group--drop-before" : "bis-sidebar__group--drop-after");
                 });
                 section.addEventListener("drop", (event) => {
                     if (this.dragState?.kind !== "group" || this.dragState.groupId === group.id) {
@@ -1622,19 +1844,20 @@ export class SidebarController {
                     const position = event.clientY < rect.top + rect.height / 2 ? "before" : "after";
                     const {groupId} = this.dragState;
                     this.dragState = null;
-                    this.clearDropIndicators();
+                    this.clearDropIndicators(true);
                     void this.commitData(moveGroup(this.data, groupId, group.id, position));
                 });
             }
 
-            section.append(header);
-            if (!isCollapsed) {
-                const list = document.createElement("div");
-                list.className = "bis-sidebar__buttons";
-                this.attachButtonDropZone(list, group.id, searching);
-                matchedButtons.forEach((item) => list.append(this.renderCustomButton(item, group.id, group.buttons, searching)));
-                section.append(list);
-            }
+            const {collapse, list} = createCollapseWrapper(isCollapsed);
+            this.attachButtonDropZone(list, group.id, searching);
+            const allowButtonEnter = registerSection(section, sectionKey, header, collapse, isCollapsed);
+            matchedButtons.forEach((item) => {
+                const button = this.renderCustomButton(item, group.id, group.buttons, searching);
+                registerButton(button, `btn:${item.id}`, sectionKey, allowButtonEnter, isCollapsed);
+                list.append(button);
+            });
+            section.append(header, collapse);
             body.append(section);
         }
 
@@ -1649,7 +1872,6 @@ export class SidebarController {
                 const isCollapsed = !searching && this.collapsed.has(UNGROUPED_SECTION_KEY);
                 const section = document.createElement("section");
                 section.className = "bis-sidebar__group bis-sidebar__group--ungrouped";
-                section.dataset.bisSection = UNGROUPED_SECTION_KEY;
                 const header = this.renderSectionHeader({
                     sectionKey: UNGROUPED_SECTION_KEY,
                     title: i18n.sidebarUngrouped,
@@ -1657,22 +1879,28 @@ export class SidebarController {
                     searching,
                 });
                 this.attachButtonDropZone(header, "", searching);
-                section.append(header);
-                if (!isCollapsed) {
-                    const list = document.createElement("div");
-                    list.className = "bis-sidebar__buttons";
-                    this.attachButtonDropZone(list, "", searching);
-                    matchedUngrouped.forEach((item) => list.append(this.renderCustomButton(item, "", this.data.ungrouped, searching)));
-                    section.append(list);
-                }
+                const {collapse, list} = createCollapseWrapper(isCollapsed);
+                this.attachButtonDropZone(list, "", searching);
+                const allowButtonEnter = registerSection(section, UNGROUPED_SECTION_KEY, header, collapse, isCollapsed);
+                matchedUngrouped.forEach((item) => {
+                    const button = this.renderCustomButton(item, "", this.data.ungrouped, searching);
+                    registerButton(button, `btn:${item.id}`, UNGROUPED_SECTION_KEY, allowButtonEnter, isCollapsed);
+                    list.append(button);
+                });
+                section.append(header, collapse);
                 body.append(section);
             }
         }
 
         // 4. 空状态引导
+        let nextEmptyKind: TEmptyKind = "";
         if (renderedSections === 0) {
+            nextEmptyKind = searching ? "search-empty" : "empty";
             const empty = document.createElement("div");
             empty.className = "bis-sidebar__empty ft__on-surface";
+            if (canEnter && nextEmptyKind !== this.prevEmptyKind) {
+                empty.classList.add("bis-sidebar__empty--enter");
+            }
             empty.dataset.bis = "empty";
             if (searching) {
                 const text = document.createElement("div");
@@ -1711,7 +1939,7 @@ export class SidebarController {
                     showAllBtn.addEventListener("click", () => {
                         this.showAll = true;
                         this.updateShowAllButton();
-                        this.render();
+                        this.render({animateLayout: true});
                     });
                     empty.append(hint, showAllBtn);
                 }
@@ -1720,5 +1948,70 @@ export class SidebarController {
         }
 
         body.scrollTop = scrollTop;
+
+        // 搜索临时展开 / 清空恢复时的折叠过渡（保持 DOM 状态同步准确，用 WAAPI 补足动画）
+        for (const item of pendingCollapseTransitions) {
+            safeAnimate(item.collapse, [
+                {gridTemplateRows: item.wasCollapsed ? "0fr" : "1fr", opacity: item.wasCollapsed ? 0 : 1},
+                {gridTemplateRows: item.isCollapsed ? "0fr" : "1fr", opacity: item.isCollapsed ? 0 : 1},
+            ], {duration: 200, easing: MOTION_EASING});
+            safeAnimate(item.arrow, [
+                {transform: item.wasCollapsed ? "rotate(0deg)" : "rotate(90deg)"},
+                {transform: item.isCollapsed ? "rotate(0deg)" : "rotate(90deg)"},
+            ], {duration: 180, easing: MOTION_EASING});
+        }
+
+        // 重排 / 筛选 / 跨组移动的 FLIP 位移过渡（按钮扣除所属分组位移，避免双重偏移）
+        if (shouldFlip && (prevSectionRects.size > 0 || prevButtonRects.size > 0)) {
+            const sectionDeltas = new Map<string, {dx: number; dy: number}>();
+            for (const [sectionKey, section] of sectionElements) {
+                const prev = prevSectionRects.get(sectionKey);
+                if (!prev) {
+                    continue;
+                }
+                const next = section.getBoundingClientRect();
+                if (next.width === 0 && next.height === 0) {
+                    continue;
+                }
+                const dx = prev.left - next.left;
+                const dy = prev.top - next.top;
+                if ((Math.abs(dx) >= 1 || Math.abs(dy) >= 1)
+                    && Math.abs(dx) < FLIP_MAX_DISTANCE
+                    && Math.abs(dy) < FLIP_MAX_DISTANCE) {
+                    sectionDeltas.set(sectionKey, {dx, dy});
+                    safeAnimate(section, [
+                        {transform: `translate(${dx}px, ${dy}px)`},
+                        {transform: "none"},
+                    ], {duration: 200, easing: MOTION_EASING});
+                }
+            }
+            for (const {key, sectionKey, element} of buttonElements) {
+                const prev = prevButtonRects.get(key);
+                if (!prev) {
+                    continue;
+                }
+                const next = element.getBoundingClientRect();
+                if (next.width === 0 && next.height === 0) {
+                    continue;
+                }
+                const parentDelta = sectionDeltas.get(sectionKey);
+                const dx = prev.left - next.left - (parentDelta?.dx || 0);
+                const dy = prev.top - next.top - (parentDelta?.dy || 0);
+                if ((Math.abs(dx) >= 1 || Math.abs(dy) >= 1)
+                    && Math.abs(dx) < FLIP_MAX_DISTANCE
+                    && Math.abs(dy) < FLIP_MAX_DISTANCE) {
+                    safeAnimate(element, [
+                        {transform: `translate(${dx}px, ${dy}px)`},
+                        {transform: "none"},
+                    ], {duration: 200, easing: MOTION_EASING});
+                }
+            }
+        }
+
+        this.hasRendered = true;
+        this.prevSectionKeys = nextSectionKeys;
+        this.prevButtonKeys = nextButtonKeys;
+        this.prevCollapsed = nextCollapsed;
+        this.prevEmptyKind = nextEmptyKind;
     }
 }

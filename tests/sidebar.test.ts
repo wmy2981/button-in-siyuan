@@ -164,19 +164,32 @@ describe("SidebarController", () => {
 
     it("temporarily expands collapsed groups during search and restores collapse state when cleared", async () => {
         const {container} = await mountPanel();
-        const globalHeader = container.querySelector<HTMLElement>('[data-bis-group-id="g-global"] [data-bis="group-header"]')!;
+        const globalSection = container.querySelector<HTMLElement>('[data-bis-group-id="g-global"]')!;
+        const globalHeader = globalSection.querySelector<HTMLElement>('[data-bis="group-header"]')!;
         globalHeader.click();
-        expect(container.querySelector('[data-bis-group-id="g-global"] .bis-sidebar__buttons')).toBeNull();
+        // 折叠原地切换以保留 DOM 节点触发 CSS 过渡
+        expect(container.querySelector('[data-bis-group-id="g-global"]')).toBe(globalSection);
+        expect(globalSection.classList.contains("bis-sidebar__group--collapsed")).toBe(true);
+        expect(globalHeader.getAttribute("aria-expanded")).toBe("false");
+        expect(globalSection.querySelector<HTMLElement>('[data-bis="group-collapse"]')?.getAttribute("aria-hidden")).toBe("true");
 
         const search = container.querySelector<HTMLInputElement>('[data-bis="search"]')!;
+        const clearBtn = container.querySelector<HTMLButtonElement>('[data-bis="clear-search"]')!;
+        expect(clearBtn.classList.contains("bis-sidebar__search-clear--visible")).toBe(false);
         search.value = "Alpha";
         search.dispatchEvent(new Event("input"));
-        expect(container.querySelectorAll('[data-bis-group-id="g-global"] .bis-sidebar__button')).toHaveLength(1);
+        expect(clearBtn.classList.contains("bis-sidebar__search-clear--visible")).toBe(true);
+        const expandedGlobal = container.querySelector<HTMLElement>('[data-bis-group-id="g-global"]')!;
+        expect(expandedGlobal.classList.contains("bis-sidebar__group--collapsed")).toBe(false);
+        expect(expandedGlobal.querySelectorAll(".bis-sidebar__button")).toHaveLength(1);
         expect(container.querySelector('[data-bis-section="ungrouped"]')).toBeNull();
 
-        container.querySelector<HTMLButtonElement>('[data-bis="clear-search"]')!.click();
-        // 清空后恢复折叠状态
-        expect(container.querySelector('[data-bis-group-id="g-global"] .bis-sidebar__buttons')).toBeNull();
+        clearBtn.click();
+        // 清空后恢复折叠状态且隐藏清空按钮
+        expect(clearBtn.classList.contains("bis-sidebar__search-clear--visible")).toBe(false);
+        const restoredGlobal = container.querySelector<HTMLElement>('[data-bis-group-id="g-global"]')!;
+        expect(restoredGlobal.classList.contains("bis-sidebar__group--collapsed")).toBe(true);
+        expect(restoredGlobal.querySelector('[data-bis="group-header"]')?.getAttribute("aria-expanded")).toBe("false");
         expect(container.querySelector('[data-bis-section="ungrouped"]')).not.toBeNull();
     });
 
@@ -190,10 +203,9 @@ describe("SidebarController", () => {
         const dialog = Dialog.instances.at(-1)!;
         expect(dialog.options.title).toBe("sidebarDeleteGroupTitle");
         dialog.element.querySelector<HTMLButtonElement>('[data-bis="keep-buttons"]')!.click();
-        await flushPromises();
-        await flushPromises();
-
-        expect(container.querySelector('[data-bis-group-id="g-global"]')).toBeNull();
+        await vi.waitFor(() => {
+            expect(container.querySelector('[data-bis-group-id="g-global"]')).toBeNull();
+        });
         const ungroupedLabels = Array.from(container.querySelectorAll('[data-bis-section="ungrouped"] .bis-sidebar__button-text'))
             .map((el) => el.textContent);
         expect(ungroupedLabels).toEqual(["Loose", "Alpha", "Beta"]);
@@ -259,5 +271,36 @@ describe("SidebarController", () => {
         });
         await controller!.reloadConfig();
         expect(container.querySelector('[data-bis-group-id="g-agent"]')).not.toBeNull();
+    });
+
+    it("keeps dragging class intact across dragover and only adds enter animation to newly revealed groups", async () => {
+        const {container} = await mountPanel();
+        const alpha = container.querySelector<HTMLButtonElement>('[data-bis-button-id="b1"]')!;
+        const beta = container.querySelector<HTMLButtonElement>('[data-bis-button-id="b2"]')!;
+        vi.spyOn(beta, "getBoundingClientRect").mockReturnValue({
+            left: 100, right: 200, top: 0, bottom: 30, width: 100, height: 30, x: 100, y: 0, toJSON: () => ({}),
+        });
+
+        alpha.dispatchEvent(new Event("dragstart", {bubbles: true}));
+        expect(alpha.classList.contains("bis-sidebar__button--dragging")).toBe(true);
+
+        const dragOver = new MouseEvent("dragover", {bubbles: true, cancelable: true, clientX: 110});
+        beta.dispatchEvent(dragOver);
+        expect(alpha.classList.contains("bis-sidebar__button--dragging")).toBe(true);
+        expect(beta.classList.contains("bis-sidebar__button--drop-before")).toBe(true);
+
+        // 离开面板时清除放置指示，保留拖拽源状态直到 dragend
+        const body = container.querySelector<HTMLElement>('[data-bis="body"]')!;
+        body.dispatchEvent(new MouseEvent("dragleave", {bubbles: false, relatedTarget: document.body}));
+        expect(beta.classList.contains("bis-sidebar__button--drop-before")).toBe(false);
+        expect(alpha.classList.contains("bis-sidebar__button--dragging")).toBe(true);
+
+        alpha.dispatchEvent(new Event("dragend", {bubbles: true}));
+        expect(alpha.classList.contains("bis-sidebar__button--dragging")).toBe(false);
+
+        // 切换「显示全部分组」时，已有分组不重复入场，仅新出现的分组带入场动画类
+        container.querySelector<HTMLButtonElement>('[data-bis="toggle-show-all"]')!.click();
+        expect(container.querySelector('[data-bis-group-id="g-global"]')?.classList.contains("bis-sidebar__group--enter")).toBe(false);
+        expect(container.querySelector('[data-bis-group-id="g-work"]')?.classList.contains("bis-sidebar__group--enter")).toBe(true);
     });
 });
