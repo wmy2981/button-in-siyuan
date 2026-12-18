@@ -3,7 +3,7 @@ import type {APIFormData, PutFileRequestInput} from "siyuan";
 import type {IButtonConfig} from "../../button/buttonBlock";
 import {parseButtonConfig} from "../../button/buttonBlock";
 import {createLogger} from "../../core/logger";
-import {SIDEBAR_BUTTONS_DIR, SIDEBAR_GROUPS_PATH} from "../../core/pluginPaths";
+import {SIDEBAR_BUTTONS_DIR, SIDEBAR_GROUPS_PATH, isSafeJsonFileName} from "../../core/pluginPaths";
 
 const log = createLogger("sidebarStore");
 
@@ -163,14 +163,7 @@ const cloneSnapshot = (snapshot: ISidebarStorageSnapshot): Omit<ISidebarStorageS
 });
 
 /** 校验 `sidebar/buttons/` 下的单层 `.json` 文件名，拒绝路径穿越与空主名。 */
-export const isSafeButtonFileName = (name: string) =>
-    name.length > SIDEBAR_BUTTON_EXT.length
-    && name.toLowerCase().endsWith(SIDEBAR_BUTTON_EXT)
-    && !name.includes("/")
-    && !name.includes("\\")
-    && !name.includes("\0")
-    && name !== "."
-    && name !== "..";
+export const isSafeButtonFileName = isSafeJsonFileName;
 
 const buttonStemFromFileName = (fileName: string) => fileName.slice(0, -SIDEBAR_BUTTON_EXT.length);
 

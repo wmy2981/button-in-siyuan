@@ -17,7 +17,7 @@ src/
 ├── types/              *.md、*.scss 的模块声明
 ├── core/               运行上下文与通用设施：context、logger、settings、pluginPaths、electron、siyuanRef
 ├── button/             按钮块本体：解析与渲染（buttonBlock）、自绘图形（buttonIcon）
-├── action/             按钮点下去做什么：链接解析与打开（openLink、assetOpen、assetReference）、命令（commands）
+├── action/             按钮点下去做什么：链接解析与打开（openLink、assetOpen、assetReference）、命令（commands）、按钮块链接（buttonLink）
 ├── agent/              智能体相关：提示词填入（agentPrompt）、技能目录写入（agentSkill）
 ├── script/             JavaScript 操作：执行、文件读写、文件信息、元数据、输出、存储、注入作用域、内置文档
 ├── editor/             CodeMirror 编辑器（codeEditor）与宿主 highlight.js 桥接（codeHighlight）
@@ -63,6 +63,7 @@ src/
   思源修好 issue 20866 后，`.keyboard__slash-text` 里的 `.b3-list-item__first` 自带 flex 行，插件不再自己补。
 * **编辑入口**：三条入口（块菜单、按钮右键、按钮长按）都走 `context.openEditor(...)`，由插件入口注入，
   免得渲染器与对话框模块互相引用成环。
+* **按钮块链接操作**（issue #54，`src/action/buttonLink.ts`）：扁平结构 `{type: "buttonLink", targetType: "block" | "topbar" | "sidebar", target}`，`block` 存块 ID，`topbar` 与 `sidebar` 统一存单层 `.json` 文件名（`isSafeJsonFileName` 放在 `src/core/pluginPaths.ts`，与 `TOPBAR_DIR` 一并复用，避免 `action/`、`editDialog` 与 `topBar` 形成循环依赖）。仅转发操作、不继承外观；仅允许单层链接，禁止指向自身或另一个 `buttonLink`。文档块优先读当前已渲染 DOM（排除嵌入块 `NodeBlockQueryEmbed`），未命中再查 SQL；顶栏与侧边栏直读对应 JSON 文件，不受侧边栏分组作用域和开关限制。脚本执行沿用被点击源按钮的 `blockID`、`blockElement` 与 `event`。编辑窗口里顶栏/侧边栏选中值由内存变量持有，保证异步下拉加载完成前 `currentConfig()` 与打开快照一致，不误触发「放弃修改」；已丢失或已改为链接类型的旧目标保留「已丢失」占位项。
 * **命令操作**（issue #38，`src/action/commands.ts`）：按钮存命令 id（不是名字），点击时执行。宿主没有给插件
   「列出并执行任意命令」的接口，所以只用两处公开能力：内置命令的清单就是 `window.siyuan.config.keymap.general`
   的键（命令面板的 core 清单正好是它减去 `openContextMenu` / `commandPanel` / `agentChat` / `agentSend`
