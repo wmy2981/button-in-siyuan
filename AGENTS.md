@@ -22,7 +22,6 @@ pnpm run dev        # watch 构建，只写仓库根的 index.js / index.css / i
 
 ## 边界
 
-* **不要 push、不要打 tag、不要建 Release、不要改版本号**
 * 开发都在 `dev` 分支，`main` 只接可发布的合并；只有 push `main` 会触发发布（CD 不监测 `dev`）。
 * 包管理器是 **pnpm**（`pnpm-lock.yaml` + CI `pnpm install --frozen-lockfile`），不要引入 npm / yarn。
 
