@@ -238,6 +238,10 @@ describe("SidebarController", () => {
 
         vi.useFakeTimers();
         const alpha = container.querySelector<HTMLButtonElement>('[data-bis-button-id="b1"]')!;
+        const groupHeader = container.querySelector<HTMLElement>('[data-bis-group-id="g-global"] [data-bis="group-header"]')!;
+        // 移动端禁用按钮与分组拖拽，避免与长按菜单冲突
+        expect(alpha.draggable).toBe(false);
+        expect(groupHeader.draggable).toBe(false);
         alpha.dispatchEvent(touchEvent("touchstart", [{clientX: 10, clientY: 10}]));
         vi.advanceTimersByTime(520);
         const menu = Menu.instances.at(-1)!;

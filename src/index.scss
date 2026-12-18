@@ -557,6 +557,17 @@
         background-color: var(--b3-list-hover);
     }
 
+    // 移动端禁用系统拖拽与长按呼出菜单，避免与长按打开操作抽屉冲突
+    &--mobile {
+        .bis-sidebar__button,
+        .bis-sidebar__group-header {
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-touch-callout: none;
+            -webkit-user-drag: none;
+        }
+    }
+
     &__search-bar {
         flex-shrink: 0;
         padding: 4px 8px 6px;

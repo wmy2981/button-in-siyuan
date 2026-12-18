@@ -349,6 +349,7 @@ export class SidebarController {
         this.resetRenderSnapshot();
 
         container.classList.add("fn__flex-column", "bis-sidebar");
+        container.classList.toggle("bis-sidebar--mobile", context.isMobile);
         container.replaceChildren();
 
         // 顶部标题栏与操作按钮：复用思源 Dock 原生 `.block__icons` / `.block__icon`
@@ -1492,7 +1493,7 @@ export class SidebarController {
     }
 
     private attachButtonDropZone(element: HTMLElement, targetGroupId: string, searching: boolean) {
-        if (searching) {
+        if (searching || this.getContext().isMobile) {
             return;
         }
         element.addEventListener("dragover", (event) => {
@@ -1547,7 +1548,7 @@ export class SidebarController {
             this.showCustomButtonMenu(item, groupId, siblings, {x: event.clientX, y: event.clientY});
         });
 
-        if (!searching) {
+        if (!searching && !context.isMobile) {
             button.draggable = true;
             button.addEventListener("dragstart", (event) => {
                 event.stopPropagation();
@@ -1588,6 +1589,9 @@ export class SidebarController {
                 this.clearDropIndicators(true);
                 void this.commitData(moveButton(this.data, buttonId, groupId, item.id, position));
             });
+        } else {
+            // 移动端禁用拖拽，避免与长按打开操作菜单冲突
+            button.draggable = false;
         }
         return button;
     }
@@ -1806,7 +1810,7 @@ export class SidebarController {
                 onContextMenu: (x, y) => this.showGroupMenu(group, visibleGroupIds, {x, y}),
             });
 
-            if (!searching) {
+            if (!searching && !context.isMobile) {
                 header.draggable = true;
                 header.addEventListener("dragstart", (event) => {
                     this.dragState = {kind: "group", groupId: group.id};
@@ -1847,6 +1851,8 @@ export class SidebarController {
                     this.clearDropIndicators(true);
                     void this.commitData(moveGroup(this.data, groupId, group.id, position));
                 });
+            } else {
+                header.draggable = false;
             }
 
             const {collapse, list} = createCollapseWrapper(isCollapsed);
