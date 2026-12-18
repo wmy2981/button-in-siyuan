@@ -12,7 +12,6 @@ import type {II18n} from "../i18nKeys";
 const log = createLogger("buttonLink");
 
 const BUTTON_BLOCK_TYPE = "button";
-const BUTTON_BLOCK_FENCE_PREFIX = `;;;${PLUGIN_NAME}/${BUTTON_BLOCK_TYPE}`;
 const SIYUAN_BLOCK_URI_RE = /^siyuan:\/\/blocks\/([^/?#\s]+)/i;
 
 /** 按钮块链接指向的目标来源。 */
@@ -190,32 +189,35 @@ const readRenderedBlockButton = (
     blockID: string,
     defaultText: string,
     parseConfig: TParseButtonConfig,
-): TTargetLoadResult | undefined => {
+): {status: "ok"; config: IButtonConfig; label: string} | undefined => {
     if (typeof document === "undefined") {
         return undefined;
     }
-    const nodes = document.querySelectorAll<HTMLElement>("[data-node-id]");
+    // 仅在编辑器正文 .protyle-wysiwyg 中查找自定义块：面包屑、文档树、大纲、反链等区域也有 data-node-id，
+    // 不能把它们误判为「非按钮块」；未命中有效按钮块时一律返回 undefined，交给 SQL 精确判定。
+    const nodes = document.querySelectorAll<HTMLElement>('.protyle-wysiwyg [data-type="NodeCustomBlock"][data-node-id]');
     for (const node of nodes) {
         if (node.getAttribute("data-node-id") !== blockID) {
             continue;
         }
-        // 排除查询嵌入块，优先取真实文档节点；同时避免非自定义块被误判为按钮块
         if (node.closest('[data-type="NodeBlockQueryEmbed"]')) {
             continue;
         }
-        if (node.getAttribute("data-type") !== "NodeCustomBlock") {
-            return {status: "invalid"};
-        }
         if (!isPluginButtonInfo(node.getAttribute("data-info") || "")) {
-            return {status: "invalid"};
+            continue;
         }
         const config = parseConfig(node.getAttribute("data-content") || "", defaultText);
         if (!config) {
-            return {status: "invalid"};
+            continue;
         }
         return {status: "ok", config, label: config.text || defaultText};
     }
     return undefined;
+};
+
+const isPluginButtonMarkdown = (markdown: string) => {
+    const firstLine = markdown.trimStart().split(/\r?\n/, 1)[0].trim();
+    return firstLine.startsWith(";;;") && isPluginButtonInfo(firstLine.slice(3).trim());
 };
 
 const readBlockButton = async (
@@ -245,11 +247,17 @@ const readBlockButton = async (
     if (!row) {
         return {status: "missing"};
     }
-    if (row.type !== "custom" || typeof row.markdown !== "string" || !row.markdown.startsWith(BUTTON_BLOCK_FENCE_PREFIX)) {
+    if (row.type !== "custom" || typeof row.markdown !== "string" || !isPluginButtonMarkdown(row.markdown)) {
+        log.debug("target block is not a button block", {
+            blockID,
+            type: row.type,
+            markdownHead: typeof row.markdown === "string" ? row.markdown.trimStart().split(/\r?\n/, 1)[0].trim() : "",
+        });
         return {status: "invalid"};
     }
     const config = parseConfig(row.content || "", defaultText);
     if (!config) {
+        log.debug("target button block content cannot be parsed as button config", {blockID});
         return {status: "invalid"};
     }
     return {status: "ok", config, label: config.text || defaultText};

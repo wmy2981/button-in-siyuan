@@ -71,13 +71,20 @@ describe("resolveButtonLink", () => {
         })).toEqual({ok: false, reason: "self"});
     });
 
-    it("resolves a rendered document button block before querying SQL", async () => {
+    it("resolves a rendered document button block inside .protyle-wysiwyg before querying SQL", async () => {
+        // 面包屑等非正文区域可能排在前面且带有相同 data-node-id，必须忽略而不能误判为 invalid
+        const breadcrumb = document.createElement("span");
+        breadcrumb.className = "protyle-breadcrumb__item";
+        breadcrumb.setAttribute("data-node-id", "b-dom");
+        const wysiwyg = document.createElement("div");
+        wysiwyg.className = "protyle-wysiwyg";
         const node = document.createElement("div");
         node.setAttribute("data-type", "NodeCustomBlock");
         node.setAttribute("data-node-id", "b-dom");
         node.setAttribute("data-info", "button-in-siyuan/button");
         node.setAttribute("data-content", JSON.stringify({text: "DOM Btn", action: {type: "command", command: "sync"}}));
-        document.body.append(node);
+        wysiwyg.append(node);
+        document.body.append(breadcrumb, wysiwyg);
 
         const result = await resolveButtonLink("block", "b-dom", baseOptions);
         expect(fetchSyncPost).not.toHaveBeenCalled();
@@ -88,7 +95,33 @@ describe("resolveButtonLink", () => {
         });
     });
 
+    it("falls back to SQL when only non-wysiwyg nodes share the data-node-id", async () => {
+        const listItem = document.createElement("li");
+        listItem.className = "b3-list-item";
+        listItem.setAttribute("data-node-id", "b-tree");
+        document.body.append(listItem);
+
+        fetchSyncPost.mockResolvedValue({
+            code: 0,
+            data: [{
+                type: "custom",
+                markdown: "  ;;;button-in-siyuan/button  \n{}\n;;;",
+                content: JSON.stringify({text: "From SQL", action: {type: "command", command: "sync"}}),
+            }],
+        });
+
+        const result = await resolveButtonLink("block", "b-tree", baseOptions);
+        expect(fetchSyncPost).toHaveBeenCalledTimes(1);
+        expect(result).toEqual({
+            ok: true,
+            label: "From SQL",
+            config: {text: "From SQL", icon: "", color: undefined, action: {type: "command", command: "sync"}},
+        });
+    });
+
     it("ignores embedded query blocks and falls back to SQL", async () => {
+        const wysiwyg = document.createElement("div");
+        wysiwyg.className = "protyle-wysiwyg";
         const embed = document.createElement("div");
         embed.setAttribute("data-type", "NodeBlockQueryEmbed");
         const node = document.createElement("div");
@@ -97,7 +130,8 @@ describe("resolveButtonLink", () => {
         node.setAttribute("data-info", "button-in-siyuan/button");
         node.setAttribute("data-content", JSON.stringify({text: "Embed", action: {type: "link", link: "https://old"}}));
         embed.append(node);
-        document.body.append(embed);
+        wysiwyg.append(embed);
+        document.body.append(wysiwyg);
 
         fetchSyncPost.mockResolvedValue({
             code: 0,
@@ -123,6 +157,16 @@ describe("resolveButtonLink", () => {
 
         fetchSyncPost.mockResolvedValueOnce({code: 0, data: [{type: "p", content: "hello", markdown: "hello"}]});
         expect(await resolveButtonLink("block", "para", baseOptions)).toEqual({ok: false, reason: "invalid"});
+
+        fetchSyncPost.mockResolvedValueOnce({
+            code: 0,
+            data: [{
+                type: "custom",
+                markdown: ";;;button-in-siyuan/button-other\n{}\n;;;",
+                content: JSON.stringify({text: "Other", action: {type: "command", command: "sync"}}),
+            }],
+        });
+        expect(await resolveButtonLink("block", "other-custom", baseOptions)).toEqual({ok: false, reason: "invalid"});
 
         fetchSyncPost.mockResolvedValueOnce({
             code: 0,
