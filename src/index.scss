@@ -235,21 +235,22 @@
     align-self: stretch;
 }
 
-// 编辑窗口里的按钮：鼠标点过之后焦点还留在按钮上，而宿主的 `.b3-button--*` 把 `:hover` 与 `:focus`
+// 编辑窗口与侧边栏里的按钮：鼠标点过之后焦点还留在按钮上，而宿主的 `.b3-button--*` 把 `:hover` 与 `:focus`
 // 写成同一套样式，按钮看起来就一直在悬停。这里只保留键盘聚焦（`:focus-visible`）的反馈，鼠标点击后的
-// 焦点回到静止外观；描边颜色用 `currentColor`，与思源自己的 outline / remove 完全一致。
-.bis-editor-dialog .b3-button--outline:focus:not(:focus-visible),
-.bis-editor-dialog .b3-button--remove:focus:not(:focus-visible),
-.bis-sidebar .b3-button--outline:focus:not(:focus-visible),
-.bis-sidebar .b3-button--remove:focus:not(:focus-visible) {
+// 焦点在离开按钮后回到静止外观；排除 `:hover` 与 `:active`，避免焦点残留反而把悬停与按下样式盖掉。
+// 描边颜色用 `currentColor`，与思源自己的 outline / remove 完全一致。
+.bis-editor-dialog .b3-button--outline:focus:not(:focus-visible):not(:hover):not(:active),
+.bis-editor-dialog .b3-button--remove:focus:not(:focus-visible):not(:hover):not(:active),
+.bis-sidebar .b3-button--outline:focus:not(:focus-visible):not(:hover):not(:active),
+.bis-sidebar .b3-button--remove:focus:not(:focus-visible):not(:hover):not(:active) {
     background-color: transparent;
     box-shadow: inset 0 0 0 .6px currentColor;
 }
 
-.bis-editor-dialog .b3-button--text:focus:not(:focus-visible),
-.bis-editor-dialog .b3-button--cancel:focus:not(:focus-visible),
-.bis-sidebar .b3-button--text:focus:not(:focus-visible),
-.bis-sidebar .b3-button--cancel:focus:not(:focus-visible) {
+.bis-editor-dialog .b3-button--text:focus:not(:focus-visible):not(:hover):not(:active),
+.bis-editor-dialog .b3-button--cancel:focus:not(:focus-visible):not(:hover):not(:active),
+.bis-sidebar .b3-button--text:focus:not(:focus-visible):not(:hover):not(:active),
+.bis-sidebar .b3-button--cancel:focus:not(:focus-visible):not(:hover):not(:active) {
     background-color: transparent;
     box-shadow: none;
 }
