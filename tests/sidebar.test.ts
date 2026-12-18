@@ -1,0 +1,263 @@
+import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
+import {SidebarController} from "../src/ui/managers/sidebar";
+import {setMobileSafeMode} from "../src/ui/safeMode";
+import type {ISidebarData} from "../src/ui/managers/sidebarStore";
+import {serializeSidebarData} from "../src/ui/managers/sidebarStore";
+import {flushPromises, makeContext, readFileText, textResponse, touchEvent} from "./helpers";
+import {Dialog, fetchSyncPost, getActiveEditor, Menu, platformUtils} from "./mocks/siyuan";
+
+const sampleData = (): ISidebarData => ({
+    groups: [
+        {
+            id: "g-global",
+            name: "Global",
+            scope: {type: "global"},
+            buttons: [
+                {id: "b1", config: {text: "Alpha", icon: "iconStar", color: 2, action: {type: "link", link: "https://a.test"}}},
+                {id: "b2", config: {text: "Beta", icon: ""}},
+            ],
+        },
+        {
+            id: "g-work",
+            name: "Work",
+            scope: {type: "notebook", notebookId: "box-work"},
+            buttons: [{id: "b3", config: {text: "Standup", icon: ""}}],
+        },
+        {
+            id: "g-missing",
+            name: "Orphan",
+            scope: {type: "notebook", notebookId: "box-gone"},
+            buttons: [],
+        },
+    ],
+    ungrouped: [
+        {id: "u1", config: {text: "Loose", icon: ""}},
+    ],
+});
+
+let storedRaw = "";
+let currentNoteSql: Array<{id: string; content: string}> = [];
+let currentNoteOrders: string[] | null = null;
+let controller: SidebarController | undefined;
+
+beforeEach(() => {
+    window.localStorage.clear();
+    setMobileSafeMode(false);
+    storedRaw = serializeSidebarData(sampleData());
+    currentNoteSql = [];
+    currentNoteOrders = null;
+    window.siyuan = {
+        ...window.siyuan,
+        notebooks: [
+            {id: "box-home", name: "Home", closed: false},
+            {id: "box-work", name: "Work", closed: false},
+        ],
+        languages: {min: "Minimize"},
+    } as never;
+    getActiveEditor.mockReturnValue(undefined);
+
+    vi.mocked(fetch).mockImplementation(async (input) => {
+        if (input === "/api/file/getFile") {
+            return textResponse(storedRaw);
+        }
+        return textResponse("{}");
+    });
+
+    fetchSyncPost.mockImplementation(async (url, body) => {
+        if (url === "/api/file/putFile") {
+            const form = body as FormData;
+            storedRaw = await readFileText(form.get("file") as File);
+            return {code: 0, data: null};
+        }
+        if (url === "/api/query/sql") {
+            return {code: 0, data: currentNoteSql};
+        }
+        if (url === "/api/block/getDocBlocksOrders") {
+            return currentNoteOrders
+                ? {code: 0, data: currentNoteOrders}
+                : {code: -1, data: null};
+        }
+        if (url === "/api/block/getDocsInfo") {
+            return {code: 0, data: []};
+        }
+        if (url === "/api/block/deleteBlock") {
+            const id = (body as {id: string}).id;
+            currentNoteSql = currentNoteSql.filter((row) => row.id !== id);
+            if (currentNoteOrders) {
+                currentNoteOrders = currentNoteOrders.filter((item) => item !== id);
+            }
+            return {code: 0, data: null};
+        }
+        return {code: 0, data: null};
+    });
+});
+
+afterEach(() => {
+    controller?.dispose();
+    controller = undefined;
+    document.body.innerHTML = "";
+    vi.useRealTimers();
+});
+
+const mountPanel = async (isMobile = false) => {
+    const context = makeContext({isMobile});
+    const host = document.createElement("div");
+    if (isMobile) {
+        host.className = "side-panel";
+    }
+    const container = document.createElement("div");
+    host.append(container);
+    document.body.append(host);
+    controller = new SidebarController(() => context);
+    controller.mount(container);
+    await flushPromises();
+    await flushPromises();
+    return {context, host, container};
+};
+
+describe("SidebarController", () => {
+    it("renders scoped groups, ungrouped section and hides current note when empty", async () => {
+        const {container} = await mountPanel();
+        expect(container.querySelector('[data-bis-section="current"]')).toBeNull();
+        expect(container.querySelector('[data-bis-group-id="g-global"]')).not.toBeNull();
+        expect(container.querySelector('[data-bis-group-id="g-work"]')).toBeNull();
+        expect(container.querySelector('[data-bis-group-id="g-missing"]')).toBeNull();
+        expect(container.querySelector('[data-bis-section="ungrouped"]')).not.toBeNull();
+
+        // 开启「显示全部分组」后展示未命中与目标已失效的分组并区分视觉状态
+        container.querySelector<HTMLButtonElement>('[data-bis="toggle-show-all"]')!.click();
+        expect(container.querySelector('[data-bis-group-id="g-work"]')?.classList.contains("bis-sidebar__group--unmatched")).toBe(true);
+        expect(container.querySelector('[data-bis-group-id="g-missing"]')?.classList.contains("bis-sidebar__group--invalid")).toBe(true);
+    });
+
+    it("pins current note button blocks in exact document order and locates on menu click", async () => {
+        currentNoteSql = [
+            {id: "blk-2", content: JSON.stringify({text: "Second", icon: ""})},
+            {id: "blk-1", content: JSON.stringify({text: "First", icon: ""})},
+        ];
+        currentNoteOrders = ["blk-1", "blk-2"];
+        getActiveEditor.mockReturnValue({
+            protyle: {
+                block: {rootID: "doc1"},
+                notebookId: "box-work",
+                path: "/doc1.sy",
+                element: document.createElement("div"),
+                title: {editElement: Object.assign(document.createElement("div"), {textContent: "My Doc"})},
+            },
+        });
+        const {container} = await mountPanel();
+        const sections = Array.from(container.querySelectorAll<HTMLElement>(".bis-sidebar__group"));
+        expect(sections[0].dataset.bisSection).toBe("current");
+        const labels = Array.from(sections[0].querySelectorAll(".bis-sidebar__button-text")).map((el) => el.textContent);
+        expect(labels).toEqual(["First", "Second"]);
+        // 工作笔记本分组已命中
+        expect(container.querySelector('[data-bis-group-id="g-work"]')).not.toBeNull();
+
+        // 右键菜单支持定位到文档
+        const firstBtn = sections[0].querySelector<HTMLButtonElement>('[data-bis-block-id="blk-1"]')!;
+        firstBtn.dispatchEvent(new MouseEvent("contextmenu", {bubbles: true, cancelable: true, clientX: 10, clientY: 10}));
+        const menu = Menu.instances.at(-1)!;
+        const locateItem = menu.items.find((item) => item.label === "managerLocate");
+        locateItem.click();
+        expect(platformUtils.openByMobile).toHaveBeenCalledWith("siyuan://blocks/blk-1");
+    });
+
+    it("temporarily expands collapsed groups during search and restores collapse state when cleared", async () => {
+        const {container} = await mountPanel();
+        const globalHeader = container.querySelector<HTMLElement>('[data-bis-group-id="g-global"] [data-bis="group-header"]')!;
+        globalHeader.click();
+        expect(container.querySelector('[data-bis-group-id="g-global"] .bis-sidebar__buttons')).toBeNull();
+
+        const search = container.querySelector<HTMLInputElement>('[data-bis="search"]')!;
+        search.value = "Alpha";
+        search.dispatchEvent(new Event("input"));
+        expect(container.querySelectorAll('[data-bis-group-id="g-global"] .bis-sidebar__button')).toHaveLength(1);
+        expect(container.querySelector('[data-bis-section="ungrouped"]')).toBeNull();
+
+        container.querySelector<HTMLButtonElement>('[data-bis="clear-search"]')!.click();
+        // 清空后恢复折叠状态
+        expect(container.querySelector('[data-bis-group-id="g-global"] .bis-sidebar__buttons')).toBeNull();
+        expect(container.querySelector('[data-bis-section="ungrouped"]')).not.toBeNull();
+    });
+
+    it("offers group-only vs delete-with-buttons when deleting a non-empty group", async () => {
+        const {container} = await mountPanel();
+        const more = container.querySelector<HTMLButtonElement>('[data-bis-group-id="g-global"] [data-bis="group-more"]')!;
+        more.click();
+        const menu = Menu.instances.at(-1)!;
+        menu.items.find((item) => item.label === "sidebarDeleteGroupTitle").click();
+
+        const dialog = Dialog.instances.at(-1)!;
+        expect(dialog.options.title).toBe("sidebarDeleteGroupTitle");
+        dialog.element.querySelector<HTMLButtonElement>('[data-bis="keep-buttons"]')!.click();
+        await flushPromises();
+        await flushPromises();
+
+        expect(container.querySelector('[data-bis-group-id="g-global"]')).toBeNull();
+        const ungroupedLabels = Array.from(container.querySelectorAll('[data-bis-section="ungrouped"] .bis-sidebar__button-text'))
+            .map((el) => el.textContent);
+        expect(ungroupedLabels).toEqual(["Loose", "Alpha", "Beta"]);
+    });
+
+    it("lists only group names (without scope) in move-to-group submenu and runs custom button", async () => {
+        const {container} = await mountPanel();
+        const alpha = container.querySelector<HTMLButtonElement>('[data-bis-button-id="b1"]')!;
+        alpha.click();
+        expect(platformUtils.openByMobile).toHaveBeenCalledWith("https://a.test");
+
+        alpha.dispatchEvent(new MouseEvent("contextmenu", {bubbles: true, cancelable: true, clientX: 20, clientY: 20}));
+        const menu = Menu.instances.at(-1)!;
+        const moveItem = menu.items.find((item) => item.label === "sidebarMenuMoveToGroup");
+        expect(moveItem.submenu.map((item: {label: string}) => item.label)).toEqual([
+            "Global",
+            "Work",
+            "Orphan",
+            "sidebarUngrouped",
+        ]);
+    });
+
+    it("supports mobile long-press menu and hides the side panel under mobile safe mode", async () => {
+        setMobileSafeMode(true);
+        const {host, container} = await mountPanel(true);
+
+        vi.useFakeTimers();
+        const alpha = container.querySelector<HTMLButtonElement>('[data-bis-button-id="b1"]')!;
+        alpha.dispatchEvent(touchEvent("touchstart", [{clientX: 10, clientY: 10}]));
+        vi.advanceTimersByTime(520);
+        const menu = Menu.instances.at(-1)!;
+        expect(menu).toBeDefined();
+        // 长按后的补发 click 不应执行按钮
+        alpha.click();
+        expect(platformUtils.openByMobile).not.toHaveBeenCalled();
+
+        // 打开编辑弹窗时安全模式应隐藏下层 side-panel，关闭后恢复
+        menu.items.find((item) => item.label === "sidebarMenuEdit").click();
+        expect(host.style.display).toBe("none");
+        const editorDialog = Dialog.instances.at(-1)!;
+        editorDialog.destroy();
+        expect(host.style.display).toBe("");
+    });
+
+    it("shows empty state with hidden group hint when all groups are outside current scope", async () => {
+        storedRaw = serializeSidebarData({
+            groups: [{id: "g-work", name: "Work", scope: {type: "notebook", notebookId: "box-work"}, buttons: []}],
+            ungrouped: [],
+        });
+        const {container} = await mountPanel();
+        const empty = container.querySelector('[data-bis="empty"]')!;
+        expect(empty).not.toBeNull();
+        expect(empty.textContent).toContain("sidebarEmptyHiddenHint");
+    });
+
+    it("reloads config when external file changes arrive via reloadConfig", async () => {
+        const {container} = await mountPanel();
+        expect(container.querySelector('[data-bis-group-id="g-agent"]')).toBeNull();
+
+        storedRaw = serializeSidebarData({
+            groups: [{id: "g-agent", name: "Agent Added", scope: {type: "global"}, buttons: []}],
+            ungrouped: [],
+        });
+        await controller!.reloadConfig();
+        expect(container.querySelector('[data-bis-group-id="g-agent"]')).not.toBeNull();
+    });
+});

@@ -94,3 +94,10 @@ export const createButtonBlockIconHtml = () => {
     const box = GLYPH_BOX;
     return `<svg class="b3-list-item__graphic" viewBox="${box.x} ${box.y} ${box.width} ${box.height}">${glyph({color: "currentColor"})}</svg>`;
 };
+
+/**
+ * 供 `plugin.addIcons` 注册的 `<symbol>` 图标（桌面端停靠栏与移动端侧栏标签页共用）。
+ * 使用正方形 viewBox 让图形在停靠栏图标槽里居中，颜色跟随主题的 `currentColor`。
+ */
+export const createButtonBlockSymbol = (id: string) =>
+    `<symbol id="${id}" viewBox="28 28 104 104">${glyph({color: "currentColor"})}</symbol>`;

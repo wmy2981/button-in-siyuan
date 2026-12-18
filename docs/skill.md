@@ -166,6 +166,67 @@ on the first write. Deleting the file removes the action. A quick action has no 
 script `blockID` is an empty string and `protyle` is `undefined`; use a script file or a link when you need the
 current document.
 
+## Sidebar grouped buttons
+
+The sidebar panel stores its groups and custom buttons separately from `topbar/` in one JSON file synced with
+the workspace:
+
+```
+data/storage/petal/button-in-siyuan/sidebar/config.json
+```
+
+Read the existing file first, apply changes, and write it back with the `file` tool or `/api/file/putFile` using
+the full workspace path above (the parent directory is created on the first write). Writing this file notifies
+the plugin to reload the configuration without a restart. Collapse state is stored per device and does not live
+in this file.
+
+```json
+{
+    "groups": [
+        {
+            "id": "20261218130000-abc1234",
+            "name": "Work",
+            "scope": {
+                "type": "notebook",
+                "notebookId": "20240101000000-box1234"
+            },
+            "buttons": [
+                {
+                    "id": "20261218130001-def5678",
+                    "text": "Daily note",
+                    "icon": "iconCalendar",
+                    "color": 2,
+                    "action": {"type": "command", "command": "dailyNote"}
+                }
+            ]
+        }
+    ],
+    "ungrouped": []
+}
+```
+
+Array order determines display order for both `groups` and each `buttons` / `ungrouped` list.
+
+| Group field | Meaning |
+| --- | --- |
+| `id` | Stable unique string identifier (preserve existing IDs when editing; generate a new unique string such as a SiYuan node ID when adding). |
+| `name` | Required non-empty group name. Groups with an empty name are skipped. |
+| `scope` | Optional visibility rule; omitting it defaults to `{"type":"global"}`. |
+| `buttons` | Ordered array of sidebar button objects belonging to this group. |
+
+| `scope` | Meaning |
+| --- | --- |
+| `{"type":"global"}` | Active everywhere, including when no document is open. |
+| `{"type":"notebook","notebookId":"…"}` | Active only when the current document belongs to that notebook (resolve IDs via `/api/notebook/lsNotebooks`). |
+| `{"type":"document","documentId":"…"}` | Active only when that exact document is open (resolve IDs via `sql` or the `block` tool). |
+| `{"type":"documentTree","documentId":"…"}` | Active when that document or any of its descendant subdocuments is open. |
+
+Each entry in `buttons` or `ungrouped` carries `id` (unique string) plus the same payload fields as a button
+block: `text`, `icon`, optional `color` (1–12; unlike `topbar/`, `color` is supported here), and optional
+`action` (`link`, `script`, `file`, `command`, `prompt`). Invalid entries (non-object or carrying none of
+`text` / `icon` / `color` / `action`) are skipped and logged. Like `topbar/`, a custom sidebar button has no
+block context (`blockID` is `""` and `protyle` is `undefined` in an inline script).
+
 ## Reporting from a script
 
 A button is clicked again and again, so decide *per button* what the user should see each time. Three

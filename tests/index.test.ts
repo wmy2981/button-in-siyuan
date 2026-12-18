@@ -99,13 +99,14 @@ describe("plugin lifecycle", () => {
         await waitForSettings(plugin);
 
         const setting = Setting.instances.at(-1);
-        expect(setting?.items).toHaveLength(8);
+        expect(setting?.items).toHaveLength(9);
         expect(setting?.items.map((item) => item.title)).toEqual([
             "settingsOutputMode",
             "settingsDebugMode",
             "settingsCodeWrap",
             "settingsCodeLigatures",
             "settingsAgentSkill",
+            "settingsSidebar",
             "settingsSafeMode",
             "manageButtonBlocks",
             "settingsDownloadSkill",
@@ -151,6 +152,49 @@ describe("plugin lifecycle", () => {
         );
     });
 
+    it("enables the sidebar dock by default and toggles it via settings without deleting data", async () => {
+        const plugin = makePlugin();
+        plugin.onload();
+        await waitForSettings(plugin);
+        expect(plugin.addDock).toHaveBeenCalledWith(expect.objectContaining({
+            id: "button-in-siyuan-sidebar",
+            type: "sidebar",
+            config: expect.objectContaining({position: "RightTop"}),
+        }));
+
+        const setting = Setting.instances.at(-1);
+        const sidebarSwitch = setting?.items[5].createActionElement() as HTMLInputElement;
+        expect(sidebarSwitch.checked).toBe(true);
+        // 初始化其余受控开关，避免覆盖 agentSkill
+        setting?.items[4].createActionElement();
+        sidebarSwitch.checked = false;
+        setting?.options.confirmCallback();
+        await vi.waitFor(() => expect(plugin.removeDock).toHaveBeenCalledWith("button-in-siyuan-sidebar"));
+        expect(plugin.removeData).not.toHaveBeenCalled();
+
+        sidebarSwitch.checked = true;
+        setting?.options.confirmCallback();
+        await vi.waitFor(() => expect(plugin.addDock).toHaveBeenCalledTimes(2));
+    });
+
+    it("reloads sidebar dock state on onDataChanged", async () => {
+        const plugin = makePlugin();
+        plugin.onload();
+        await waitForSettings(plugin);
+        expect(plugin.addDock).toHaveBeenCalledTimes(1);
+
+        await plugin.saveData("settings", {...DEFAULT_SETTINGS, sidebar: false});
+        await plugin.onDataChanged("sync");
+        expect(plugin.removeDock).toHaveBeenCalledWith("button-in-siyuan-sidebar");
+
+        await plugin.saveData("settings", {...DEFAULT_SETTINGS, sidebar: true});
+        await plugin.onDataChanged("sync");
+        expect(plugin.addDock).toHaveBeenCalledTimes(2);
+
+        await plugin.onunload();
+        expect(plugin.removeDock).toHaveBeenCalledTimes(2);
+    });
+
     it("removes only the settings file on uninstall", async () => {
         const plugin = makePlugin();
         await plugin.uninstall();
@@ -175,8 +219,9 @@ describe("settings panel", () => {
         const setting = Setting.instances.at(-1);
         const outputSelect = setting?.items[0].createActionElement() as HTMLSelectElement;
         const debugSwitch = setting?.items[1].createActionElement() as HTMLInputElement;
-        // 打开面板时宿主会为每个条目调用 createActionElement，这里照样初始化技能开关
+        // 打开面板时宿主会为每个条目调用 createActionElement，这里照样初始化技能与侧边栏开关
         setting?.items[4].createActionElement();
+        setting?.items[5].createActionElement();
         outputSelect.value = "error";
         debugSwitch.checked = true;
         setting?.options.confirmCallback();
@@ -243,7 +288,7 @@ describe("settings panel", () => {
         plugin.onload();
         await waitForSettings(plugin);
         const setting = Setting.instances.at(-1);
-        const button = setting?.items[7].createActionElement() as HTMLButtonElement;
+        const button = setting?.items[8].createActionElement() as HTMLButtonElement;
         button.click();
         await vi.waitFor(() => expect(saveExportFile).toHaveBeenCalledWith("/export/button-block.zip"));
     });
@@ -254,7 +299,7 @@ describe("settings panel", () => {
         await waitForSettings(plugin);
         fetchSyncPost.mockResolvedValue({code: -1, msg: "zip failed"});
         const setting = Setting.instances.at(-1);
-        (setting?.items[7].createActionElement() as HTMLButtonElement).click();
+        (setting?.items[8].createActionElement() as HTMLButtonElement).click();
         await vi.waitFor(() => expect(showMessage).toHaveBeenCalledWith("downloadSkillFailed"));
     });
 
@@ -263,7 +308,7 @@ describe("settings panel", () => {
         plugin.onload();
         await waitForSettings(plugin);
         const setting = Setting.instances.at(-1);
-        (setting?.items[6].createActionElement() as HTMLButtonElement).click();
+        (setting?.items[7].createActionElement() as HTMLButtonElement).click();
         expect(Dialog.instances.at(-1)?.options.title).toBe("manageButtonBlocks");
     });
 

@@ -35,6 +35,7 @@ describe("mergeSettings", () => {
             codeWrap: "on",
             codeLigatures: "off",
             agentSkill: false,
+            sidebar: false,
         };
         expect(mergeSettings(saved)).toEqual(saved);
     });
@@ -46,6 +47,7 @@ describe("mergeSettings", () => {
             codeWrap: "always",
             codeLigatures: 1,
             agentSkill: null,
+            sidebar: "yes",
         })).toEqual(DEFAULT_SETTINGS);
     });
 

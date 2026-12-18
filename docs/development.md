@@ -22,8 +22,8 @@ src/
 ├── script/             JavaScript 操作：执行、文件读写、文件信息、元数据、输出、存储、注入作用域、内置文档
 ├── editor/             CodeMirror 编辑器（codeEditor）与宿主 highlight.js 桥接（codeHighlight）
 ├── ui/                 窗口外壳与移动端行为：dialog、bottomSheet、mobileSwipe、safeMode、confirmDanger、discardChanges
-│   ├── dialogs/        具体窗口：编辑按钮块、脚本文件编辑、命令选择、图标选择
-│   └── managers/       两个管理窗口：按钮块管理（buttonManager）、顶栏快捷操作（topBar）
+│   ├── dialogs/        具体窗口：编辑按钮块、分组编辑、脚本文件编辑、命令选择、图标选择
+│   └── managers/       管理窗口与侧边栏：按钮块管理（buttonManager）、顶栏快捷操作（topBar）、侧边栏面板（sidebar / sidebarStore）
 ```
 
 约定：
@@ -302,10 +302,19 @@ src/
   输出，所以日志文案不必自己判断开关；关着时思源控制台里只该有脚本自己的 console 输出（由 `scriptRunner.ts`
   转交，不经过这里）。开关由 `settings.ts` 在读到设置时（`setDebugEnabled`）、以及插件入口在保存设置后应用，
   **设置读出来之前的调用会被丢掉**，所以「插件已加载」这类启动信息放在 `initSettings()` 里打。
+* **侧边栏分组按钮面板**（issue #52，`src/ui/managers/sidebar.ts` / `sidebarStore.ts` / `src/ui/dialogs/groupDialog.ts`）：
+  设置项 `sidebar` 默认开启；开启时经 `addDock` 注册到 `RightTop`（移动端由宿主映射到右侧抽屉），关闭时 `removeDock`
+  且不删数据。分组与按钮数据存放在 `data/storage/petal/button-in-siyuan/sidebar/config.json`（与 `topbar/` 完全隔离，
+  随工作空间同步）；各区域折叠状态只存本机 `localStorage`（`button-in-siyuan/sidebar-collapsed`）。
+  入口覆写了 `onDataChanged`，同步或 Agent 写入 `sidebar/config.json` 时刷新设置与面板而不触发整插件重载。
+  「当前笔记」动态分组固定置顶，合并 SQL、活跃编辑器 DOM（排除嵌入块 `NodeBlockQueryEmbed`）与
+  `/api/block/getDocBlocksOrders` 保持正文顺序，并复用 `openLink("siyuan://blocks/<id>")` 定位。
+  普通分组支持 `global` / `notebook` / `document` / `documentTree` 四种作用域（子文档按 `protyle.path` 祖先段判断，
+  不额外发查询）。
 * **生命周期**：`onload` 注册块图标菜单、斜杠菜单项与设置面板，`onunload` 配对注销并删掉写给 Agent 的
   技能（禁用、重载、卸载都会跑到）。异步的设置与技能放到 `initSettings()` 里后跑，免得拖慢文档渲染；写盘
   只有插件设置（`data/storage/petal/button-in-siyuan/settings`）与技能目录两处。`uninstall` 只在从工作
-  空间移除插件时运行，只删 `settings`（issue #26）：`scripts/`、`storage/` 与 `topbar/` 都是用户内容，
+  空间移除插件时运行，只删 `settings`（issue #26）：`scripts/`、`storage/`、`topbar/` 与 `sidebar/` 都是用户内容，
   保留。清理走 `plugin.removeData`：它带发起窗口的 app id，裸调 `/api/file/removeFile` 会让本窗口收到
   storage 变更、在卸载过程中重载插件。先禁用再卸载时没有实例，宿主不调用任何钩子，设置会留下。
 * **设置**：字段都要过 `mergeSettings`（缺字段 / 非法值回落默认），`saveSettings` 写完读回校验（宿主的

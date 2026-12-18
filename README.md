@@ -18,6 +18,10 @@ Insert native SiYuan buttons into documents, with text, a built-in icon and a li
 * A button action is optional and is one of: open a link, run JavaScript, run a JavaScript file, run a SiYuan command, or hand an agent prompt to the AI
 * Top bar quick actions: clicking opens the quick action menu, each action is one JSON file and behaves
   like a button block.
+* Sidebar grouped button panel (on by default in plugin settings): supported on both desktop and mobile,
+  with collapsible groups scoped to global, a notebook, a document or a document and its subdocuments,
+  plus a pinned "Current note" group. Stored separately in `sidebar/config.json`, independent of top bar
+  quick actions.
 
 ## Install
 
@@ -45,7 +49,7 @@ The desktop top bar has a lightning icon; on mobile the same entry sits in the t
 
 Mobile has one extra switch, "Mobile safe mode", off by default and stored on this device only (it never follows SiYuan sync). When it is on, opening the editor from a manager, or the JavaScript file page from the editor, hides the full-screen window below first — on some devices two stacked full-screen windows freeze SiYuan and reload its frontend, and the switch works around that. With it off, nothing changes.
 
-Uninstalling the plugin deletes only its settings file (`data/storage/petal/button-in-siyuan/settings`): scripts under `scripts/`, script data under `storage/` and top bar actions under `topbar/` are kept, and a reinstall starts from the default settings. If the plugin is disabled before uninstalling, there is no instance to run the cleanup, so the settings file stays.
+Uninstalling the plugin deletes only its settings file (`data/storage/petal/button-in-siyuan/settings`): scripts under `scripts/`, script data under `storage/`, top bar actions under `topbar/` and sidebar config under `sidebar/` are kept, and a reinstall starts from the default settings. If the plugin is disabled before uninstalling, there is no instance to run the cleanup, so the settings file stays.
 
 ## Link addresses
 

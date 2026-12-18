@@ -109,10 +109,22 @@ export interface IButtonEditorOptions {
     quickAction?: boolean;
     /** 是否显示配色选择，默认显示；顶栏快捷操作只允许文本、图标与操作，配色不可改（issue #30）。 */
     colorEditable?: boolean;
-    /** 是否显示删除按钮，默认显示；新建顶栏快捷操作时还没有东西可删。 */
+    /** 是否显示删除按钮，默认显示；新建顶栏快捷操作或侧边栏按钮时还没有东西可删。 */
     deletable?: boolean;
+    /** 可选的分组选择项（仅侧边栏自定义按钮使用，只显示分组名称，不显示作用域）。 */
+    groupOptions?: Array<{id: string; name: string}>;
+    /** 初始所属分组 ID；空串表示「未分组」。 */
+    groupId?: string;
+    /** 覆盖删除确认标题（缺省时按 onDelete 区分顶栏快捷操作与按钮块）。 */
+    deleteTitle?: string;
+    /** 覆盖删除确认正文。 */
+    deleteTip?: string;
+    /** 覆盖删除失败提示。 */
+    deleteFailed?: string;
+    /** 覆盖「放弃未保存修改」提示。 */
+    discardTip?: string;
     /** 保存出口；返回 false 时留在窗口里。不给就是按钮块，写回块内容。 */
-    onSave?: (config: IButtonConfig) => Promise<boolean>;
+    onSave?: (config: IButtonConfig, groupId?: string) => Promise<boolean>;
     /** 删除出口（调用前已经二次确认）；返回 false 时留在窗口里。不给就是删除按钮块。 */
     onDelete?: () => Promise<boolean>;
     /** 运行出口；不给就走按钮块同一条 runAction。 */
@@ -134,6 +146,12 @@ export const openButtonBlockEditor = (context: IContext, options: IButtonEditorO
     const iconLabel = quickAction ? i18n.topBarIconLabel : i18n.buttonIcon;
     const actionLabel = quickAction ? i18n.topBarActionLabel : i18n.buttonAction;
     const defaultText = quickAction ? i18n.topBarDefaultText : i18n.defaultButtonText;
+    const hasGroupField = Array.isArray(options.groupOptions);
+    const openedGroupId = hasGroupField ? options.groupId || "" : "";
+    const deleteTitle = options.deleteTitle || (options.onDelete ? i18n.deleteTopBarButton : i18n.deleteButtonBlock);
+    const deleteTip = options.deleteTip || (options.onDelete ? i18n.deleteTopBarButtonTip : i18n.deleteButtonBlockTip);
+    const deleteFailed = options.deleteFailed || (options.onDelete ? i18n.deleteTopBarButtonFailed : i18n.deleteButtonBlockFailed);
+    const discardTip = options.discardTip || (quickAction ? i18n.topBarDiscardChangesTip : undefined);
     // 运行脚本时把块元素交给作用域，脚本里的 protyle 才能拿到当前编辑器；块不在当前窗口时为空
     const blockElement = blockID
         ? document.querySelector<HTMLElement>(`[data-type="NodeCustomBlock"][data-node-id="${blockID}"]`) || undefined
@@ -169,6 +187,12 @@ export const openButtonBlockEditor = (context: IContext, options: IButtonEditorO
     <div class="ft__on-surface">${textLabel}</div>
     <div class="fn__hr--small"></div>
     <input class="b3-text-field fn__block" data-bis="text" spellcheck="false" placeholder="${defaultText}">
+    <div data-bis="group-field" class="${hasGroupField ? "" : "fn__none"}">
+        <div class="fn__hr"></div>
+        <div class="ft__on-surface">${i18n.sidebarButtonGroup}</div>
+        <div class="fn__hr--small"></div>
+        <select class="b3-select fn__block" data-bis="group"></select>
+    </div>
     <div class="fn__hr"></div>
     <div class="ft__on-surface">${iconLabel}</div>
     <div class="fn__hr--small"></div>
@@ -261,7 +285,7 @@ export const openButtonBlockEditor = (context: IContext, options: IButtonEditorO
 </div>
 <div class="b3-dialog__action">
     <div class="fn__flex bis-action-start">
-        <button type="button" class="b3-button b3-button--remove b3-button--icon b3-tooltips b3-tooltips__n${options.deletable === false ? " fn__none" : ""}" data-bis="delete" aria-label="${options.onDelete ? i18n.deleteTopBarButton : i18n.deleteButtonBlock}"><svg><use xlink:href="#iconTrashcan"></use></svg></button>
+        <button type="button" class="b3-button b3-button--remove b3-button--icon b3-tooltips b3-tooltips__n${options.deletable === false ? " fn__none" : ""}" data-bis="delete" aria-label="${deleteTitle}"><svg><use xlink:href="#iconTrashcan"></use></svg></button>
         <div class="fn__space"></div>
         <button type="button" class="b3-button b3-button--outline b3-button--icon b3-tooltips b3-tooltips__n" data-bis="run" aria-label="${i18n.runButtonBlock}"><svg><use xlink:href="#iconCirclePlay"></use></svg></button>
     </div>
@@ -286,6 +310,7 @@ export const openButtonBlockEditor = (context: IContext, options: IButtonEditorO
     // 窗口高度由 updateActionFields 按「JavaScript 字段有没有展开」来给
     const containerElement = dialog.element.querySelector<HTMLElement>(".b3-dialog__container");
     const textElement = field<HTMLInputElement>("text");
+    const groupElement = field<HTMLSelectElement>("group");
     const iconElement = field<HTMLButtonElement>("icon");
     const clearIconElement = field<HTMLButtonElement>("clear-icon");
     const colorsElement = field<HTMLElement>("colors");
@@ -416,6 +441,20 @@ export const openButtonBlockEditor = (context: IContext, options: IButtonEditorO
     };
 
     textElement.value = config.text;
+    if (hasGroupField) {
+        const ungroupedOption = document.createElement("option");
+        ungroupedOption.value = "";
+        ungroupedOption.textContent = i18n.sidebarUngrouped;
+        groupElement.append(ungroupedOption);
+        // 统一规则：分组选择器仅显示分组名称，不显示作用域
+        (options.groupOptions || []).forEach((item) => {
+            const option = document.createElement("option");
+            option.value = item.id;
+            option.textContent = item.name;
+            groupElement.append(option);
+        });
+        groupElement.value = openedGroupId;
+    }
     actionElement.value = config.action?.type || "";
     linkElement.value = config.action?.type === "link" ? config.action.link : "";
     // 旧按钮里存的是 `assets/x.js`（相对数据目录），打开时直接显示升级后的完整路径；
@@ -430,6 +469,7 @@ export const openButtonBlockEditor = (context: IContext, options: IButtonEditorO
         // 预览模式（笔记锁定）：只读，字段与操作按钮全部禁用，「确定」不出现，只留「取消」关窗。
         // 路径输入框用 readonly 而不是 disabled —— 值要能读出来，「编辑」才能拿它去开只读预览
         textElement.disabled = true;
+        groupElement.disabled = true;
         actionElement.disabled = true;
         linkElement.disabled = true;
         fileElement.readOnly = true;
@@ -452,9 +492,12 @@ export const openButtonBlockEditor = (context: IContext, options: IButtonEditorO
     const openedWith = serializeButtonConfig(currentConfig());
     let saved = false;
     guardUnsavedChanges(context, dialog, {blockID},
-        () => editable && !saved && serializeButtonConfig(currentConfig()) !== openedWith,
-        // 快捷操作写回的是 JSON 文件，「放弃修改」的提示不能说「不会写回按钮块」
-        quickAction ? i18n.topBarDiscardChangesTip : undefined);
+        () => editable && !saved && (
+            serializeButtonConfig(currentConfig()) !== openedWith ||
+            (hasGroupField && groupElement.value !== openedGroupId)
+        ),
+        // 快捷操作与侧边栏按钮写回的是文件，提示语由调用方覆盖
+        discardTip);
     actionElement.addEventListener("change", updateActionFields);
     iconElement.addEventListener("click", () => {
         openIconPicker(context, {
@@ -631,7 +674,9 @@ export const openButtonBlockEditor = (context: IContext, options: IButtonEditorO
         const next = currentConfig();
         // 顶栏快捷操作由 onSave 写文件；块在别的文档里（管理器打开）时没有渲染器可写，
         // updateButtonContentAsync 会自动回落到内核的 updateBlock
-        const written = options.onSave ? await options.onSave(next) : await updateButtonContentAsync(blockID, next);
+        const written = options.onSave
+            ? (hasGroupField ? await options.onSave(next, groupElement.value) : await options.onSave(next))
+            : await updateButtonContentAsync(blockID, next);
         if (!written) {
             log.error("failed to write the button back, keeping the dialog open", {blockID: blockID || "topbar"});
             // 顶栏快捷操作的保存出口自己会给出失败提示，这里只在写块失败时补一条
@@ -678,16 +723,16 @@ export const openButtonBlockEditor = (context: IContext, options: IButtonEditorO
             return;
         }
         confirmDanger(context, {
-            title: options.onDelete ? i18n.deleteTopBarButton : i18n.deleteButtonBlock,
-            tip: options.onDelete ? i18n.deleteTopBarButtonTip : i18n.deleteButtonBlockTip,
+            title: deleteTitle,
+            tip: deleteTip,
             confirm: i18n.confirmDelete,
         }, () => {
             void (async () => {
                 try {
                     if (options.onDelete) {
                         if (!await options.onDelete()) {
-                            log.error("failed to delete the top bar button");
-                            showMessage(i18n.deleteTopBarButtonFailed);
+                            log.error("failed to delete the custom button");
+                            showMessage(deleteFailed);
                             return;
                         }
                     } else {
@@ -696,13 +741,13 @@ export const openButtonBlockEditor = (context: IContext, options: IButtonEditorO
                             throw new Error(response.msg || `/api/block/deleteBlock code ${response.code}`);
                         }
                     }
-                    log.info("deleted the button", {blockID: blockID || "topbar"});
+                    log.info("deleted the button", {blockID: blockID || "custom"});
                     // 已经删了，关窗时不用再问「放弃修改」
                     saved = true;
                     dialog.destroy();
                 } catch (error) {
-                    log.error("failed to delete the button", {blockID: blockID || "topbar", error});
-                    showMessage(options.onDelete ? i18n.deleteTopBarButtonFailed : i18n.deleteButtonBlockFailed);
+                    log.error("failed to delete the button", {blockID: blockID || "custom", error});
+                    showMessage(deleteFailed);
                 }
             })();
         });

@@ -190,8 +190,22 @@ export class Plugin {
     protyleSlash: TAny[] = [];
     setting?: Setting;
     data: Record<string, unknown> = {};
+    docks: Record<string, TAny> = {};
+    addIcons = vi.fn((_svg: string): void => undefined);
     addTopBar = vi.fn((_options: TAny): void => undefined);
     removeTopBar = vi.fn((_id: string): void => undefined);
+    addDock = vi.fn((options: TAny): TAny => {
+        const id = options.id || options.type;
+        const entry = {id, config: options.config};
+        this.docks[this.name + options.type] = entry;
+        return entry;
+    });
+    removeDock = vi.fn((id: string): void => {
+        const key = Object.keys(this.docks).find((k) => this.docks[k]?.id === id);
+        if (key) {
+            delete this.docks[key];
+        }
+    });
     loadData = vi.fn(async (_name: string): Promise<TAny> => undefined);
     saveData = vi.fn(async (_name: string, _value?: unknown): Promise<TAny> => undefined);
     removeData = vi.fn(async (_name: string): Promise<TAny> => ({code: 0}));
