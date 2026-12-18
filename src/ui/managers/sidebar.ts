@@ -398,7 +398,7 @@ export class SidebarController {
             header.append(minButton);
         }
 
-        // 搜索框行（始终可见，支持一键清空）
+        // 搜索框行：复用思源原生 `.b3-form__icon` + `.b3-form__icon-icon` + `.b3-form__icon-input`
         const searchBar = document.createElement("div");
         searchBar.className = "bis-sidebar__search-bar";
         const searchWrap = document.createElement("div");
@@ -406,22 +406,22 @@ export class SidebarController {
         searchWrap.append(createSvgIcon("iconSearch", "b3-form__icon-icon"));
         const searchInput = document.createElement("input");
         searchInput.type = "text";
-        searchInput.className = "b3-text-field fn__block b3-form__icona";
+        searchInput.className = "b3-text-field b3-form__icon-input fn__block";
         searchInput.dataset.bis = "search";
         searchInput.spellcheck = false;
+        searchInput.autocomplete = "off";
         searchInput.placeholder = i18n.sidebarSearchPlaceholder;
         searchInput.setAttribute("aria-label", i18n.sidebarSearchPlaceholder);
         this.searchInput = searchInput;
 
         const clearButton = document.createElement("button");
         clearButton.type = "button";
-        clearButton.className = "b3-form__icon-clear bis-sidebar__search-clear";
+        clearButton.className = "bis-sidebar__search-clear ariaLabel";
         clearButton.dataset.bis = "clear-search";
         clearButton.tabIndex = -1;
         clearButton.setAttribute("aria-hidden", "true");
         clearButton.setAttribute("aria-label", i18n.sidebarClearSearch);
-        clearButton.title = i18n.sidebarClearSearch;
-        clearButton.append(createSvgIcon("iconCloseRound"));
+        clearButton.append(createSvgIcon("iconClose"));
         this.clearSearchButton = clearButton;
 
         searchWrap.append(searchInput, clearButton);
