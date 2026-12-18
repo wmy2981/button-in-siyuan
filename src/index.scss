@@ -247,15 +247,18 @@
 }
 
 .bis-editor-dialog .b3-button--text:focus:not(:focus-visible),
-.bis-editor-dialog .b3-button--cancel:focus:not(:focus-visible) {
+.bis-editor-dialog .b3-button--cancel:focus:not(:focus-visible),
+.bis-sidebar .b3-button--text:focus:not(:focus-visible),
+.bis-sidebar .b3-button--cancel:focus:not(:focus-visible) {
     background-color: transparent;
     box-shadow: none;
 }
 
 // 悬停提示（`.b3-tooltips` 的 `::after`）在 `:hover` 与 `:focus-within` 时出现，鼠标点完焦点还留在
-// 按钮上，提示就一直挂着（例如删除按钮上方的「删除快捷操作」）。同样只让键盘聚焦时显示。
-// 插件只有编辑窗口用 `b3-tooltips`，所以按这个窗口限定就够。
-.bis-editor-dialog .b3-tooltips:focus-within:not(:focus-visible)::after {
+// 按钮上，提示就一直挂着（例如删除按钮上方的「删除快捷操作」、侧边栏顶栏的「显示全部分组」）。
+// 仅保留键盘聚焦（`:focus-visible`）时的常驻显示，并排除 `:hover` 以免鼠标再次移入时无法弹出。
+.bis-editor-dialog .b3-tooltips:focus-within:not(:focus-visible):not(:hover)::after,
+.bis-sidebar .b3-tooltips:focus-within:not(:focus-visible):not(:hover)::after {
     display: none;
 }
 
