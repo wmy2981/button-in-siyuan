@@ -151,6 +151,13 @@ const createSvgIcon = (id: string, className = "") => {
     return svg;
 };
 
+const sidebarSelfRef = (button?: {fileName?: string; id: string}) => {
+    if (!button) {
+        return undefined;
+    }
+    return {targetType: "sidebar" as const, target: button.fileName || `${button.id}.json`};
+};
+
 const isPluginButtonInfo = (info: string) => {
     const separator = info.indexOf("/");
     if (separator < 1 || separator !== info.lastIndexOf("/") || separator === info.length - 1) {
@@ -1133,6 +1140,7 @@ export class SidebarController {
         const {button, groupId = ""} = options;
         this.wrapSafeMode((restore) => openButtonBlockEditor(context, {
             blockID: "",
+            ...(button ? {selfRef: sidebarSelfRef(button)} : {}),
             config: button ? button.config : {text: i18n.defaultButtonText, icon: DEFAULT_BUTTON_ICON},
             title: button ? i18n.sidebarEditButton : i18n.sidebarNewButton,
             colorEditable: true,
@@ -1152,7 +1160,11 @@ export class SidebarController {
                 ));
             },
             onDelete: button ? async () => this.commitData((current) => removeButton(current, button.id), {silent: true}) : undefined,
-            onRun: (config) => runAction(context, {blockID: "", config}),
+            onRun: (config) => runAction(context, {
+                blockID: "",
+                config,
+                ...(button && config.action?.type === "buttonLink" ? {selfRef: sidebarSelfRef(button)} : {}),
+            }),
             onClosed: restore,
         }));
     }
@@ -1265,7 +1277,11 @@ export class SidebarController {
         menu.addItem({
             icon: "iconCirclePlay",
             label: i18n.runButtonBlock,
-            click: () => runAction(context, {blockID: "", config: button.config}),
+            click: () => runAction(context, {
+                blockID: "",
+                config: button.config,
+                ...(button.config.action?.type === "buttonLink" ? {selfRef: sidebarSelfRef(button)} : {}),
+            }),
         });
         menu.addItem({
             icon: "iconEdit",
@@ -1653,7 +1669,12 @@ export class SidebarController {
             if (longPress?.consumeSuppressedClick()) {
                 return;
             }
-            runAction(context, {blockID: "", config: item.config, event});
+            runAction(context, {
+                blockID: "",
+                config: item.config,
+                event,
+                ...(item.config.action?.type === "buttonLink" ? {selfRef: sidebarSelfRef(item)} : {}),
+            });
         });
         button.addEventListener("contextmenu", (event) => {
             event.preventDefault();

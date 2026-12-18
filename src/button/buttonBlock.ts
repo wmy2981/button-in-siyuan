@@ -1,5 +1,11 @@
 import {fetchSyncPost, showMessage} from "siyuan";
 import {runAgentPrompt} from "../agent/agentPrompt";
+import {
+    buttonLinkErrorMessage,
+    isButtonLinkTargetType,
+    resolveButtonLink,
+} from "../action/buttonLink";
+import type {IButtonLinkRef, TButtonLinkTargetType} from "../action/buttonLink";
 import {runCommand} from "../action/commands";
 import type {IContext} from "../core/context";
 import {createIconElement} from "../ui/dialogs/icon";
@@ -33,14 +39,16 @@ export const BUTTON_COLOR_INDEXES = [1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12];
 
 /**
  * 按钮操作：链接跳转、内联 JavaScript、执行 assets/ 下（或云端）的一个 JavaScript 文件、
- * 执行思源命令面板里的一条命令（issue #38），或把一段 Markdown 提示词交给智能体（issue #45）。
+ * 执行思源命令面板里的一条命令（issue #38）、把一段 Markdown 提示词交给智能体（issue #45），
+ * 或转发执行另一个按钮块的操作（issue #54）。
  */
 export type TButtonAction =
     | {type: "link", link: string}
     | {type: "script", script: string}
     | {type: "file", file: string}
     | {type: "command", command: string}
-    | {type: "prompt", prompt: string, autoSend?: boolean, newChat?: boolean};
+    | {type: "prompt", prompt: string, autoSend?: boolean, newChat?: boolean}
+    | {type: "buttonLink", targetType: TButtonLinkTargetType, target: string};
 
 /** 按钮块配置，序列化后存放在自定义块内容里。 */
 export interface IButtonConfig {
@@ -75,6 +83,9 @@ const parseButtonAction = (value: TButtonAction | undefined): TButtonAction | un
             ...(value.autoSend === true ? {autoSend: true} : {}),
             ...(value.newChat === true ? {newChat: true} : {}),
         };
+    }
+    if (value?.type === "buttonLink" && isButtonLinkTargetType(value.targetType) && typeof value.target === "string") {
+        return {type: "buttonLink", targetType: value.targetType, target: value.target};
     }
     return;
 };
@@ -226,8 +237,49 @@ const runScriptFile = async (context: IContext, options: {
 };
 
 /**
- * 执行一个按钮配置（链接、内联脚本、脚本文件或命令），按钮的点击与编辑窗口里的「运行」共用这一处，
- * 两边行为不会漂移。
+ * 按钮块链接操作（issue #54）：按目标来源实时读取目标按钮并执行其操作，
+ * 保留触发者（当前被点击按钮）的 blockID、blockElement 与鼠标事件。
+ */
+const runButtonLink = async (context: IContext, options: {
+    blockID: string;
+    blockElement?: HTMLElement;
+    event?: MouseEvent;
+    selfRef?: IButtonLinkRef;
+}, action: {targetType: TButtonLinkTargetType; target: string}) => {
+    const self = options.selfRef || (options.blockID ? {targetType: "block" as const, target: options.blockID} : undefined);
+    const result = await resolveButtonLink(action.targetType, action.target, {
+        defaultText: context.i18n.defaultButtonText,
+        topBarDefaultText: context.i18n.topBarDefaultText,
+        self,
+        parseConfig: parseButtonConfig,
+    });
+    if (!result.ok) {
+        log.warn("button link target cannot be executed", {
+            blockID: options.blockID,
+            targetType: action.targetType,
+            target: action.target,
+            reason: result.reason,
+        });
+        showMessage(buttonLinkErrorMessage(context.i18n, result.reason));
+        return;
+    }
+    log.info("forwarding click through button link", {
+        blockID: options.blockID,
+        targetType: action.targetType,
+        target: action.target,
+        targetAction: result.config.action?.type || "none",
+    });
+    runAction(context, {
+        blockID: options.blockID,
+        blockElement: options.blockElement,
+        config: result.config,
+        event: options.event,
+    });
+};
+
+/**
+ * 执行一个按钮配置（链接、内联脚本、脚本文件、命令、智能体提示词或按钮块链接），
+ * 按钮的点击与编辑窗口里的「运行」共用这一处，两边行为不会漂移。
  */
 export const runAction = (context: IContext, options: {
     blockID: string;
@@ -235,10 +287,16 @@ export const runAction = (context: IContext, options: {
     config: IButtonConfig;
     /** 本次点击事件：链接跳转要按修饰键决定资源的打开方式（与点文档里的链接一致）。 */
     event?: MouseEvent;
+    /** 触发按钮自身标识（顶栏与侧边栏传入，用于识别指向自身）。 */
+    selfRef?: IButtonLinkRef;
 }) => {
     const action = options.config.action;
     if (!action) {
         log.debug("the button has no action configured, ignoring this click");
+        return;
+    }
+    if (action.type === "buttonLink") {
+        void runButtonLink(context, options, action);
         return;
     }
     if (action.type === "link") {

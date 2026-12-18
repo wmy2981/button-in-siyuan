@@ -30,6 +30,7 @@ export type II18n = {
     actionFile: string;
     actionCommand: string;
     actionPrompt: string;
+    actionButtonLink: string;
     actionContentRequired: string;
     linkAddress: string;
     linkAddressPlaceholder: string;
@@ -83,6 +84,30 @@ export type II18n = {
     agentUnavailable: string;
     agentNewChatBlocked: string;
     agentSendBlocked: string;
+    /** 按钮块链接操作（issue #54） */
+    buttonLinkTargetType: string;
+    buttonLinkTypeBlock: string;
+    buttonLinkTypeTopBar: string;
+    buttonLinkTypeSidebar: string;
+    buttonLinkBlockID: string;
+    buttonLinkBlockPlaceholder: string;
+    buttonLinkBlockTip: string;
+    buttonLinkTarget: string;
+    buttonLinkSelectPlaceholder: string;
+    buttonLinkSelectTip: string;
+    buttonLinkLoading: string;
+    buttonLinkNoTargets: string;
+    buttonLinkLoadFailed: string;
+    buttonLinkChecking: string;
+    buttonLinkTargetPreview: string;
+    buttonLinkMissingTag: string;
+    buttonLinkBlockRequired: string;
+    buttonLinkTargetRequired: string;
+    buttonLinkSelf: string;
+    buttonLinkMissing: string;
+    buttonLinkInvalid: string;
+    buttonLinkNested: string;
+    buttonLinkEmpty: string;
     docsLoad: string;
     scriptOutput: string;
     scriptUnavailable: string;

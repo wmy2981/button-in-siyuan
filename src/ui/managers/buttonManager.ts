@@ -4,6 +4,7 @@ import {createLogger} from "../../core/logger";
 import {getMobileSafeMode} from "../safeMode";
 import type {IButtonConfig, TButtonAction} from "../../button/buttonBlock";
 import {createButtonElement, isBlockEditable, parseButtonConfig, runAction} from "../../button/buttonBlock";
+import {buttonLinkTargetTypeLabel} from "../../action/buttonLink";
 import {commandLabel} from "../../action/commands";
 import type {IContext} from "../../core/context";
 import {openButtonBlockEditor} from "../dialogs/editDialog";
@@ -64,6 +65,12 @@ export const describeButtonAction = (context: IContext, config: IButtonConfig) =
         return firstLine
             ? `${i18n.actionPrompt}: ${firstLine}${action.prompt.includes("\n") ? " …" : ""}`
             : i18n.actionPrompt;
+    }
+    if (action.type === "buttonLink") {
+        const source = buttonLinkTargetTypeLabel(i18n, action.targetType);
+        return action.target
+            ? `${i18n.actionButtonLink}: ${source} · ${action.target}`
+            : `${i18n.actionButtonLink}: ${source}`;
     }
     const firstLine = action.script.split(/\r?\n/, 1)[0].trim();
     return `${i18n.actionScript}: ${firstLine ? `${firstLine}${action.script.includes("\n") ? " …" : ""}` : i18n.managerInlineScript}`;
@@ -146,6 +153,7 @@ export const openButtonBlockManager = (context: IContext, options: IButtonBlockM
             <option value="file">${i18n.actionFile}</option>
             <option value="command">${i18n.actionCommand}</option>
             <option value="prompt">${i18n.actionPrompt}</option>
+            <option value="buttonLink">${i18n.actionButtonLink}</option>
         </select>
     </div>
     <div class="bis-manager__body">
@@ -195,7 +203,9 @@ export const openButtonBlockManager = (context: IContext, options: IButtonBlockM
                         ? action.script.substring(0, 500)
                         : action.type === "command"
                             ? commandLabel(context, action.command)
-                            : action.prompt.substring(0, 500)
+                            : action.type === "buttonLink"
+                                ? action.target
+                                : action.prompt.substring(0, 500)
             : "";
         return [row.config.text, row.config.icon, target, row.rootTitle, row.hPath, row.notebook, row.id]
             .join("\n")

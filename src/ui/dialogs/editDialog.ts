@@ -3,7 +3,17 @@ import {createDialog} from "../dialog";
 import {setAssetReference} from "../../action/assetReference";
 import {useBottomSheet} from "../bottomSheet";
 import type {IButtonConfig, TButtonAction} from "../../button/buttonBlock";
-import {BUTTON_COLOR_INDEXES, runAction, serializeButtonConfig, updateButtonContentAsync} from "../../button/buttonBlock";
+import {BUTTON_COLOR_INDEXES, parseButtonConfig, runAction, serializeButtonConfig, updateButtonContentAsync} from "../../button/buttonBlock";
+import {
+    buttonLinkErrorMessage,
+    formatButtonLinkLabels,
+    isSameButtonLinkRef,
+    loadTopBarLinkOptions,
+    normalizeButtonLinkBlockID,
+    resolveButtonLink,
+} from "../../action/buttonLink";
+import type {IButtonLinkRef, TButtonLinkTargetType} from "../../action/buttonLink";
+import {loadSidebarData} from "../managers/sidebarStore";
 import {createCodeEditor} from "../../editor/codeEditor";
 import {commandLabel} from "../../action/commands";
 import {openCommandPicker} from "./commandPicker";
@@ -94,6 +104,8 @@ const askAboutRemoteScript = (context: IContext, url: string) => new Promise<str
 export interface IButtonEditorOptions {
     /** 按钮块 ID；顶栏快捷操作没有块，传空串。 */
     blockID: string;
+    /** 当前编辑按钮的自身标识（顶栏与侧边栏传入，用于链接选择时排除自身）。 */
+    selfRef?: IButtonLinkRef;
     config: IButtonConfig;
     /**
      * 是否允许编辑。笔记锁定时传 false：窗口退化成预览 —— 所有编辑控件禁用、没有「确定」按钮，
@@ -161,6 +173,13 @@ export const openButtonBlockEditor = (context: IContext, options: IButtonEditorO
     let color = colorEditable ? config.color || 0 : 0;
     /** 命令操作的命令 id；空串表示还没选。 */
     let command = config.action?.type === "command" ? config.action.command : "";
+    const selfRef: IButtonLinkRef | undefined = options.selfRef || (blockID ? {targetType: "block", target: blockID} : undefined);
+    const initialButtonLink = config.action?.type === "buttonLink" ? config.action : undefined;
+    // 用内存变量持有顶栏/侧边栏选中目标：下拉列表异步加载完成前，currentConfig() 也能与打开快照保持一致
+    let selectedTopBarLink = initialButtonLink?.targetType === "topbar" ? initialButtonLink.target : "";
+    let selectedSidebarLink = initialButtonLink?.targetType === "sidebar" ? initialButtonLink.target : "";
+    let disposed = false;
+    let blockPreviewTimer = 0;
     log.info("opened the button editor", {
         blockID: blockID || "topbar",
         text: config.text,
@@ -179,6 +198,11 @@ export const openButtonBlockEditor = (context: IContext, options: IButtonEditorO
         // 比原来的 640px 宽一圈；宽度用 min() 收在视口内（思源自己也给容器留了 88vw 的上限）
         width: "min(760px, 92vw)",
         destroyCallback: () => {
+            disposed = true;
+            if (blockPreviewTimer) {
+                window.clearTimeout(blockPreviewTimer);
+                blockPreviewTimer = 0;
+            }
             disposeSheet?.();
             options.onClosed?.();
         },
@@ -217,6 +241,7 @@ export const openButtonBlockEditor = (context: IContext, options: IButtonEditorO
         <option value="file">${i18n.actionFile}</option>
         <option value="command">${i18n.actionCommand}</option>
         <option value="prompt">${i18n.actionPrompt}</option>
+        <option value="buttonLink">${i18n.actionButtonLink}</option>
     </select>
     <div data-bis="link-field">
         <div class="fn__hr"></div>
@@ -282,6 +307,32 @@ export const openButtonBlockEditor = (context: IContext, options: IButtonEditorO
         <div class="fn__hr--small"></div>
         <div class="ft__on-surface ft__smaller">${i18n.promptTip}</div>
     </div>
+    <div data-bis="button-link-field">
+        <div class="fn__hr"></div>
+        <div class="ft__on-surface">${i18n.buttonLinkTargetType}</div>
+        <div class="fn__hr--small"></div>
+        <select class="b3-select fn__block" data-bis="button-link-type">
+            <option value="block">${i18n.buttonLinkTypeBlock}</option>
+            <option value="topbar">${i18n.buttonLinkTypeTopBar}</option>
+            <option value="sidebar">${i18n.buttonLinkTypeSidebar}</option>
+        </select>
+        <div data-bis="button-link-block-field">
+            <div class="fn__hr"></div>
+            <div class="ft__on-surface">${i18n.buttonLinkBlockID}</div>
+            <div class="fn__hr--small"></div>
+            <input class="b3-text-field fn__block" data-bis="button-link-block" spellcheck="false" placeholder="${i18n.buttonLinkBlockPlaceholder}">
+            <div class="fn__hr--small"></div>
+            <div class="ft__on-surface ft__smaller ft__breakword" data-bis="button-link-block-status">${i18n.buttonLinkBlockTip}</div>
+        </div>
+        <div data-bis="button-link-select-field">
+            <div class="fn__hr"></div>
+            <div class="ft__on-surface">${i18n.buttonLinkTarget}</div>
+            <div class="fn__hr--small"></div>
+            <select class="b3-select fn__block" data-bis="button-link-select"></select>
+            <div class="fn__hr--small"></div>
+            <div class="ft__on-surface ft__smaller">${i18n.buttonLinkSelectTip}</div>
+        </div>
+    </div>
 </div>
 <div class="b3-dialog__action">
     <div class="fn__flex bis-action-start">
@@ -325,6 +376,13 @@ export const openButtonBlockEditor = (context: IContext, options: IButtonEditorO
     const promptFieldElement = field<HTMLElement>("prompt-field");
     const promptAutoSendElement = field<HTMLInputElement>("prompt-auto-send");
     const promptNewChatElement = field<HTMLInputElement>("prompt-new-chat");
+    const buttonLinkFieldElement = field<HTMLElement>("button-link-field");
+    const buttonLinkTypeElement = field<HTMLSelectElement>("button-link-type");
+    const buttonLinkBlockFieldElement = field<HTMLElement>("button-link-block-field");
+    const buttonLinkBlockElement = field<HTMLInputElement>("button-link-block");
+    const buttonLinkBlockStatusElement = field<HTMLElement>("button-link-block-status");
+    const buttonLinkSelectFieldElement = field<HTMLElement>("button-link-select-field");
+    const buttonLinkSelectElement = field<HTMLSelectElement>("button-link-select");
     const editorSettings = context.getSettings();
     const scriptEditor = createCodeEditor({
         value: config.action?.type === "script" ? config.action.script : "",
@@ -379,6 +437,233 @@ export const openButtonBlockEditor = (context: IContext, options: IButtonEditorO
             square.setAttribute("aria-pressed", String(Number(square.dataset.bisColor) === color));
         });
     };
+    let blockPreviewSeq = 0;
+    let selectLoadSeq = 0;
+
+    const setBlockLinkStatus = (text: string, isError = false) => {
+        buttonLinkBlockStatusElement.textContent = text;
+        buttonLinkBlockStatusElement.classList.toggle("ft__error", isError);
+        buttonLinkBlockStatusElement.classList.toggle("ft__on-surface", !isError);
+    };
+
+    const scheduleBlockLinkPreview = (immediate = false) => {
+        if (blockPreviewTimer) {
+            window.clearTimeout(blockPreviewTimer);
+            blockPreviewTimer = 0;
+        }
+        if (actionElement.value !== "buttonLink" || buttonLinkTypeElement.value !== "block") {
+            return;
+        }
+        const normalized = normalizeButtonLinkBlockID(buttonLinkBlockElement.value);
+        if (!normalized) {
+            blockPreviewSeq++;
+            setBlockLinkStatus(i18n.buttonLinkBlockTip);
+            return;
+        }
+        if (isSameButtonLinkRef(selfRef, {targetType: "block", target: normalized})) {
+            blockPreviewSeq++;
+            setBlockLinkStatus(i18n.buttonLinkSelf, true);
+            return;
+        }
+        const seq = ++blockPreviewSeq;
+        const run = async () => {
+            setBlockLinkStatus(i18n.buttonLinkChecking);
+            const result = await resolveButtonLink("block", normalized, {
+                defaultText: i18n.defaultButtonText,
+                topBarDefaultText: i18n.topBarDefaultText,
+                self: selfRef,
+                parseConfig: parseButtonConfig,
+            });
+            if (disposed || seq !== blockPreviewSeq || actionElement.value !== "buttonLink" || buttonLinkTypeElement.value !== "block") {
+                return;
+            }
+            if (result.ok) {
+                setBlockLinkStatus(`${i18n.buttonLinkTargetPreview} ${result.label}`);
+                return;
+            }
+            if (result.reason === "empty") {
+                setBlockLinkStatus(`${i18n.buttonLinkTargetPreview} ${result.label} (${i18n.actionNone})`);
+                return;
+            }
+            setBlockLinkStatus(buttonLinkErrorMessage(i18n, result.reason), true);
+        };
+        if (immediate) {
+            void run();
+        } else {
+            blockPreviewTimer = window.setTimeout(() => {
+                blockPreviewTimer = 0;
+                void run();
+            }, 250);
+        }
+    };
+
+    const appendMissingLinkOption = (select: HTMLSelectElement, value: string) => {
+        const option = document.createElement("option");
+        option.value = value;
+        option.textContent = `${value} (${i18n.buttonLinkMissingTag})`;
+        select.append(option);
+    };
+
+    const loadButtonLinkSelect = (targetType: "topbar" | "sidebar") => {
+        const seq = ++selectLoadSeq;
+        const currentValue = targetType === "topbar" ? selectedTopBarLink : selectedSidebarLink;
+        buttonLinkSelectElement.replaceChildren();
+        const loadingOption = document.createElement("option");
+        loadingOption.value = currentValue;
+        loadingOption.textContent = i18n.buttonLinkLoading;
+        loadingOption.disabled = true;
+        buttonLinkSelectElement.append(loadingOption);
+        buttonLinkSelectElement.value = currentValue;
+        buttonLinkSelectElement.disabled = true;
+
+        void (async () => {
+            try {
+                const isStale = () =>
+                    disposed || seq !== selectLoadSeq || actionElement.value !== "buttonLink" || buttonLinkTypeElement.value !== targetType;
+                if (targetType === "topbar") {
+                    const rawOptions = await loadTopBarLinkOptions(i18n.topBarDefaultText, parseButtonConfig);
+                    if (isStale()) {
+                        return;
+                    }
+                    const eligible = formatButtonLinkLabels(
+                        rawOptions.filter((item) => !item.isLink && !isSameButtonLinkRef(selfRef, {targetType: "topbar", target: item.value})),
+                    );
+                    buttonLinkSelectElement.replaceChildren();
+                    const placeholder = document.createElement("option");
+                    placeholder.value = "";
+                    placeholder.textContent = eligible.length ? i18n.buttonLinkSelectPlaceholder : i18n.buttonLinkNoTargets;
+                    buttonLinkSelectElement.append(placeholder);
+                    const validValues = new Set<string>();
+                    for (const item of eligible) {
+                        validValues.add(item.value);
+                        const option = document.createElement("option");
+                        option.value = item.value;
+                        option.textContent = item.label;
+                        buttonLinkSelectElement.append(option);
+                    }
+                    const activeValue = selectedTopBarLink;
+                    if (activeValue && !validValues.has(activeValue)) {
+                        appendMissingLinkOption(buttonLinkSelectElement, activeValue);
+                    }
+                    buttonLinkSelectElement.value = activeValue;
+                    buttonLinkSelectElement.disabled = !editable;
+                    return;
+                }
+
+                const loaded = await loadSidebarData(i18n.defaultButtonText);
+                if (isStale()) {
+                    return;
+                }
+                // 先在全部分组范围内统计重名，再按分组渲染 <optgroup>
+                const allEligible: Array<{value: string; label: string; groupId: string}> = [];
+                const collect = (buttons: ReadonlyArray<{fileName?: string; id: string; config: IButtonConfig}>, groupId: string) => {
+                    for (const item of buttons) {
+                        const fileName = item.fileName || `${item.id}.json`;
+                        if (item.config.action?.type === "buttonLink") {
+                            continue;
+                        }
+                        if (isSameButtonLinkRef(selfRef, {targetType: "sidebar", target: fileName})) {
+                            continue;
+                        }
+                        allEligible.push({value: fileName, label: item.config.text || i18n.defaultButtonText, groupId});
+                    }
+                };
+                loaded.data.groups.forEach((group) => collect(group.buttons, group.id));
+                collect(loaded.data.ungrouped, "");
+                const labeled = formatButtonLinkLabels(allEligible);
+                const byGroup = new Map<string, Array<{value: string; label: string}>>();
+                const validValues = new Set<string>();
+                for (const item of labeled) {
+                    validValues.add(item.value);
+                    const list = byGroup.get(item.groupId);
+                    if (list) {
+                        list.push(item);
+                    } else {
+                        byGroup.set(item.groupId, [item]);
+                    }
+                }
+                buttonLinkSelectElement.replaceChildren();
+                const placeholder = document.createElement("option");
+                placeholder.value = "";
+                placeholder.textContent = labeled.length ? i18n.buttonLinkSelectPlaceholder : i18n.buttonLinkNoTargets;
+                buttonLinkSelectElement.append(placeholder);
+
+                let hasGroupOptgroup = false;
+                for (const group of loaded.data.groups) {
+                    const items = byGroup.get(group.id);
+                    if (!items?.length) {
+                        continue;
+                    }
+                    hasGroupOptgroup = true;
+                    const optgroup = document.createElement("optgroup");
+                    optgroup.label = group.name;
+                    for (const item of items) {
+                        const option = document.createElement("option");
+                        option.value = item.value;
+                        option.textContent = item.label;
+                        optgroup.append(option);
+                    }
+                    buttonLinkSelectElement.append(optgroup);
+                }
+                const ungroupedItems = byGroup.get("");
+                if (ungroupedItems?.length) {
+                    const container: HTMLElement = hasGroupOptgroup ? document.createElement("optgroup") : buttonLinkSelectElement;
+                    if (container instanceof HTMLOptGroupElement) {
+                        container.label = i18n.sidebarUngrouped;
+                    }
+                    for (const item of ungroupedItems) {
+                        const option = document.createElement("option");
+                        option.value = item.value;
+                        option.textContent = item.label;
+                        container.append(option);
+                    }
+                    if (container !== buttonLinkSelectElement) {
+                        buttonLinkSelectElement.append(container);
+                    }
+                }
+                const activeValue = selectedSidebarLink;
+                if (activeValue && !validValues.has(activeValue)) {
+                    appendMissingLinkOption(buttonLinkSelectElement, activeValue);
+                }
+                buttonLinkSelectElement.value = activeValue;
+                buttonLinkSelectElement.disabled = !editable;
+            } catch (error) {
+                log.warn("failed to load button link options", {targetType, error});
+                if (disposed || seq !== selectLoadSeq) {
+                    return;
+                }
+                buttonLinkSelectElement.replaceChildren();
+                const failedOption = document.createElement("option");
+                failedOption.value = "";
+                failedOption.textContent = i18n.buttonLinkLoadFailed;
+                buttonLinkSelectElement.append(failedOption);
+                const activeValue = targetType === "topbar" ? selectedTopBarLink : selectedSidebarLink;
+                if (activeValue) {
+                    appendMissingLinkOption(buttonLinkSelectElement, activeValue);
+                }
+                buttonLinkSelectElement.value = activeValue;
+                buttonLinkSelectElement.disabled = !editable;
+            }
+        })();
+    };
+
+    const updateButtonLinkFields = (immediatePreview = false) => {
+        const isButtonLink = actionElement.value === "buttonLink";
+        buttonLinkFieldElement.classList.toggle("fn__none", !isButtonLink);
+        if (!isButtonLink) {
+            return;
+        }
+        const targetType = (buttonLinkTypeElement.value || "block") as TButtonLinkTargetType;
+        const isBlock = targetType === "block";
+        buttonLinkBlockFieldElement.classList.toggle("fn__none", !isBlock);
+        buttonLinkSelectFieldElement.classList.toggle("fn__none", isBlock);
+        if (isBlock) {
+            scheduleBlockLinkPreview(immediatePreview);
+        } else {
+            loadButtonLinkSelect(targetType);
+        }
+    };
+
     const updateActionFields = () => {
         const wasScriptVisible = !scriptFieldElement.classList.contains("fn__none");
         const wasPromptVisible = !promptFieldElement.classList.contains("fn__none");
@@ -389,6 +674,7 @@ export const openButtonBlockEditor = (context: IContext, options: IButtonEditorO
         fileFieldElement.classList.toggle("fn__none", actionElement.value !== "file");
         commandFieldElement.classList.toggle("fn__none", actionElement.value !== "command");
         promptFieldElement.classList.toggle("fn__none", !isPrompt);
+        updateButtonLinkFields(true);
         // 编辑区刚从 display: none 切回可见时要重新测量：编辑器隐藏期间量到的尺寸是 0，
         // 直接打字会出现光标与落点错位、看起来像吞字符（issue #45 反馈）
         if (!wasScriptVisible && isScript) {
@@ -431,6 +717,14 @@ export const openButtonBlockEditor = (context: IContext, options: IButtonEditorO
                 ...(promptNewChatElement.checked ? {newChat: true} : {}),
                 ...(promptAutoSendElement.checked ? {autoSend: true} : {}),
             };
+        } else if (actionElement.value === "buttonLink") {
+            const targetType = (buttonLinkTypeElement.value || "block") as TButtonLinkTargetType;
+            const target = targetType === "block"
+                ? normalizeButtonLinkBlockID(buttonLinkBlockElement.value)
+                : targetType === "topbar"
+                    ? selectedTopBarLink
+                    : selectedSidebarLink;
+            action = {type: "buttonLink", targetType, target};
         }
         return {
             text: textElement.value.trim() || defaultText,
@@ -457,6 +751,8 @@ export const openButtonBlockEditor = (context: IContext, options: IButtonEditorO
     }
     actionElement.value = config.action?.type || "";
     linkElement.value = config.action?.type === "link" ? config.action.link : "";
+    buttonLinkTypeElement.value = initialButtonLink?.targetType || "block";
+    buttonLinkBlockElement.value = initialButtonLink?.targetType === "block" ? initialButtonLink.target : "";
     // 旧按钮里存的是 `assets/x.js`（相对数据目录），打开时直接显示升级后的完整路径；
     // 云端地址没有本地目录概念，原样保留
     const initialFile = config.action?.type === "file" ? config.action.file : "";
@@ -477,6 +773,9 @@ export const openButtonBlockEditor = (context: IContext, options: IButtonEditorO
         commandElement.disabled = true;
         promptAutoSendElement.disabled = true;
         promptNewChatElement.disabled = true;
+        buttonLinkTypeElement.disabled = true;
+        buttonLinkBlockElement.disabled = true;
+        buttonLinkSelectElement.disabled = true;
         // 脚本文件的四个按钮里只有「编辑」留到预览模式（下面单独放行）：它打开的是只读窗口，不写盘
         ["file-create", "file-info", "file-remove"].forEach((type) => {
             field<HTMLButtonElement>(type).disabled = true;
@@ -499,6 +798,15 @@ export const openButtonBlockEditor = (context: IContext, options: IButtonEditorO
         // 快捷操作与侧边栏按钮写回的是文件，提示语由调用方覆盖
         discardTip);
     actionElement.addEventListener("change", updateActionFields);
+    buttonLinkTypeElement.addEventListener("change", () => updateButtonLinkFields(true));
+    buttonLinkBlockElement.addEventListener("input", () => scheduleBlockLinkPreview(false));
+    buttonLinkSelectElement.addEventListener("change", () => {
+        if (buttonLinkTypeElement.value === "topbar") {
+            selectedTopBarLink = buttonLinkSelectElement.value;
+        } else if (buttonLinkTypeElement.value === "sidebar") {
+            selectedSidebarLink = buttonLinkSelectElement.value;
+        }
+    });
     iconElement.addEventListener("click", () => {
         openIconPicker(context, {
             selected: icon,
@@ -640,6 +948,40 @@ export const openButtonBlockEditor = (context: IContext, options: IButtonEditorO
             promptEditor.focus();
             return;
         }
+        if (actionElement.value === "buttonLink") {
+            const targetType = (buttonLinkTypeElement.value || "block") as TButtonLinkTargetType;
+            if (targetType === "block") {
+                const normalized = normalizeButtonLinkBlockID(buttonLinkBlockElement.value);
+                if (!normalized) {
+                    log.warn("save rejected: the button link block ID is empty", {blockID});
+                    showMessage(i18n.buttonLinkBlockRequired);
+                    buttonLinkBlockElement.focus();
+                    return;
+                }
+                if (isSameButtonLinkRef(selfRef, {targetType: "block", target: normalized})) {
+                    log.warn("save rejected: the button link points to itself", {blockID, normalized});
+                    showMessage(i18n.buttonLinkSelf);
+                    buttonLinkBlockElement.focus();
+                    return;
+                }
+                // 兼容粘贴 siyuan://blocks/<id> 后统一回写为纯块 ID
+                buttonLinkBlockElement.value = normalized;
+            } else {
+                const selected = targetType === "topbar" ? selectedTopBarLink : selectedSidebarLink;
+                if (!selected) {
+                    log.warn("save rejected: no button link target is selected", {blockID, targetType});
+                    showMessage(i18n.buttonLinkTargetRequired);
+                    buttonLinkSelectElement.focus();
+                    return;
+                }
+                if (isSameButtonLinkRef(selfRef, {targetType, target: selected})) {
+                    log.warn("save rejected: the button link points to itself", {blockID, targetType, selected});
+                    showMessage(i18n.buttonLinkSelf);
+                    buttonLinkSelectElement.focus();
+                    return;
+                }
+            }
+        }
         if (actionElement.value === "file") {
             const path = fileElement.value.trim();
             if (!path) {
@@ -713,7 +1055,12 @@ export const openButtonBlockEditor = (context: IContext, options: IButtonEditorO
         if (options.onRun) {
             options.onRun(running);
         } else {
-            runAction(context, {blockID, blockElement, config: running});
+            runAction(context, {
+                blockID,
+                blockElement,
+                config: running,
+                ...(selfRef && running.action?.type === "buttonLink" ? {selfRef} : {}),
+            });
         }
     });
     // 删除：二次确认后走内核接口，块从文档里移除
