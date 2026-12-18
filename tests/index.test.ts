@@ -2,7 +2,7 @@ import {beforeEach, describe, expect, it, vi} from "vitest";
 import ButtonInSiYuan from "../src/index";
 import {serializeButtonConfig} from "../src/button/buttonBlock";
 import {DEFAULT_SETTINGS} from "../src/core/settings";
-import {makeI18n} from "./helpers";
+import {makeI18n, readFileText} from "./helpers";
 import {
     Dialog,
     Menu,
@@ -56,8 +56,16 @@ const blockMenuEvent = (overrides: Record<string, unknown> = {}) => ({
     },
 });
 
+const markHostIconsReady = (id = "iconDefaultScript") => {
+    const script = document.createElement("script");
+    script.id = id;
+    document.head.append(script);
+    return script;
+};
+
 beforeEach(() => {
     getFrontend.mockReturnValue("desktop");
+    markHostIconsReady();
 });
 
 describe("plugin lifecycle", () => {
@@ -91,6 +99,69 @@ describe("plugin lifecycle", () => {
         const sql = fetchSyncPost.mock.calls.find((call) => call[0] === "/api/query/sql");
         expect((sql?.[1] as {stmt: string})?.stmt).toContain("LIMIT 1000");
         expect(plugin.settings).toEqual(DEFAULT_SETTINGS);
+    });
+
+    it("waits for host icon scripts before installing the skill on cold boot without blocking settings", async () => {
+        document.head.innerHTML = "";
+        const plugin = makePlugin();
+        plugin.onload();
+        await waitForSettings(plugin);
+
+        expect(fetchSyncPost.mock.calls.some((call) => call[0] === "/api/ai/agent/saveSkill")).toBe(false);
+
+        const symbol = document.createElementNS("http://www.w3.org/2000/svg", "symbol");
+        symbol.id = "iconColdBoot";
+        document.body.append(symbol);
+        const script = document.createElement("script");
+        document.head.append(script);
+        script.id = "iconDefaultScript";
+
+        await vi.waitFor(() => expect(
+            fetchSyncPost.mock.calls.some(
+                (call) => call[0] === "/api/file/putFile"
+                    && (call[1] as FormData).get("path") === "data/storage/ai/agent/skills/button-block/references/icons.md",
+            ),
+        ).toBe(true));
+        const iconsCall = fetchSyncPost.mock.calls.find(
+            (call) => call[0] === "/api/file/putFile"
+                && (call[1] as FormData).get("path") === "data/storage/ai/agent/skills/button-block/references/icons.md",
+        );
+        expect(await readFileText((iconsCall?.[1] as FormData).get("file") as File)).toContain("| `iconColdBoot` |");
+    });
+
+    it("cancels the pending cold-boot skill install when the switch is turned off", async () => {
+        document.head.innerHTML = "";
+        const plugin = makePlugin();
+        plugin.onload();
+        await waitForSettings(plugin);
+        const setting = Setting.instances.at(-1);
+        const skillSwitch = setting?.items[4].createActionElement() as HTMLInputElement;
+        setting?.items[5].createActionElement();
+        skillSwitch.checked = false;
+        setting?.options.confirmCallback();
+        await vi.waitFor(() => expect(
+            fetchSyncPost.mock.calls.some((call) => call[0] === "/api/ai/agent/removeSkill"),
+        ).toBe(true));
+        fetchSyncPost.mockClear();
+
+        markHostIconsReady();
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(fetchSyncPost.mock.calls.some((call) => call[0] === "/api/ai/agent/saveSkill")).toBe(false);
+    });
+
+    it("cancels the pending cold-boot skill install on unload", async () => {
+        document.head.innerHTML = "";
+        const plugin = makePlugin();
+        plugin.onload();
+        await waitForSettings(plugin);
+        fetchSyncPost.mockClear();
+
+        await plugin.onunload();
+        markHostIconsReady();
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(fetchSyncPost.mock.calls.some((call) => call[0] === "/api/ai/agent/saveSkill")).toBe(false);
     });
 
     it("registers the settings panel with one item per setting", async () => {

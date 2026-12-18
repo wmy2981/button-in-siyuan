@@ -48,7 +48,7 @@ src/
   `scripts/check-i18n.mjs` 要求两份同键、非空。
 * **文案风格**：客观、技术化、尽量短。目录、字段名、限制条件直接写出来，不要「点一下」「一直以来」这类
   口语与冗余说明；同类失败提示统一写成「…失败，详见控制台」，不重复解释调试模式（那条规则只在设置项里写一次）。
-* **Agent 文档不写界面**：`docs/skill.md` 与它的两份参考（`javascript.md`、`icons.md`）会被打包成技能交给 Agent，
+* **Agent 文档不写界面**：`docs/skill.md`、`docs/javascript.md` 以及运行时生成的 `references/icons.md` 会被打包成技能交给 Agent，
   而 Agent 只能通过工具调用（`block` / `sql` / `file` / `http_request`）操作，所以这三份里不写菜单、对话框、设置项、
   编辑器面板、CSS 类名这类只有人能操作或看到的东西，只写数据结构、工具调用、接口语义与限制。`docs/javascript.zh-CN.md`
   是给用户看的（编辑器里的「查看 JavaScript 文档」），可以写界面路径，两份文案因此允许有这一处差异。
@@ -277,8 +277,13 @@ src/
   正文再收集，块属性已经丢掉，所以 `.zip` 里也没有 `data/assets/` 的脚本（README 的「限制」写明了）；
   `.sy.zip` 按思源自身的设计不带资源。
 * **Agent 技能**：技能是**一个目录**，由 `src/agent/agentSkill.ts` 写成
-  `data/storage/ai/agent/skills/button-block/`：正文来自 `docs/skill.md`，两份参考文档来自
-  `docs/javascript.md` 与 `docs/icons.md`。正文走内核的 `/api/ai/agent/saveSkill`（它只肯写 `SKILL.md`，
+  `data/storage/ai/agent/skills/button-block/`：正文来自 `docs/skill.md`，`references/javascript.md` 来自
+  `docs/javascript.md`，`references/icons.md` 不再写死在仓库里，而是在写入或打包下载技能时按当前界面已加载的
+  `<symbol id="icon…">`（内置图标集、第三方图标包与插件注册图标，复用 `collectIconNames()`）动态生成（issue #53），
+  内置的「按用途速查」表也会按当前可用集合过滤。冷启动时 `plugin.onload` 早于宿主的 `loadAssets`，因此在
+  `iconDefaultScript`（使用第三方图标包时还需 `iconScript`）就绪前，`src/index.ts` 会在后台观察 `document.head`
+  等待脚本加载完成后再写入技能（不阻塞设置面板注册与侧边栏挂载，卸载或关闭开关时取消，超时后仍按已加载图标写入）。
+  正文走内核的 `/api/ai/agent/saveSkill`（它只肯写 `SKILL.md`，
   会顺手建好技能目录），附件走 `/api/file/putFile`（自动建出 `references/`，对已存在的文件是无条件覆盖），
   写入与打包下载共用 `buildSkill()` 一处渲染。写正文时还会在 frontmatter 里补 `metadata.skill_version`，
   版本现读安装目录的 `plugin.json`（思源只从 frontmatter 取 `name` / `description`，多这一段不影响索引）。
@@ -288,7 +293,7 @@ src/
   正文再删一次。AI 功能被关掉时接口直接失败，只记日志、不弹提示。设置面板里的「下载技能」先用
   `/api/archive/zip` 压成 `button-block.zip`，再交给宿主的 `saveExportFile`；而它只肯复制
   `<工作空间>/temp/export/` 下的文件，所以三个文件与压缩包都先写进那个目录，保存对话框里的默认文件名就是
-  压缩包名；内容取包内自带的那份，技能开关关着也能导出。
+  压缩包名；正文与 `javascript.md` 取包内自带的那份，`icons.md` 同样按当前界面可用图标现生成，技能开关关着也能导出。
 * **内置文档**：`docs/*.md` 由 `vite.config.ts` 里的 `markdown-as-source` 内嵌进 index.js，入口用 Lute 的富文本预览渲染器
   转成 HTML，按界面语言选文档；`scriptDocs.ts` 按预览输出的
   `<pre class="code-block" data-language="javascript">` 结构给每个示例套一层并加「载入 / 复制」按钮。正文

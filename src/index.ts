@@ -1,6 +1,6 @@
 import {getFrontend, Plugin, Setting, showMessage} from "siyuan";
 import type {IEventBusMap, Protyle, TPluginDataChangeReason} from "siyuan";
-import {downloadAgentSkill, installAgentSkill, removeAgentSkill} from "./agent/agentSkill";
+import {areHostIconsReady, downloadAgentSkill, installAgentSkill, removeAgentSkill, whenHostIconsReady} from "./agent/agentSkill";
 import {syncAssetReferences, syncRenderedAssetReference} from "./action/assetReference";
 import {createButtonBlockIconHtml, createButtonBlockSymbol} from "./button/buttonIcon";
 import {openButtonBlockManager} from "./ui/managers/buttonManager";
@@ -79,6 +79,8 @@ export default class ButtonInSiYuan extends Plugin {
     private settings: ISettings = {...DEFAULT_SETTINGS};
     private readonly sidebar = new SidebarController(() => this.context);
     private sidebarRegistered = false;
+    private cancelIconWait?: () => void;
+    private skillSyncSeq = 0;
 
     /** 每次取值都反映当前的 app 与 i18n，避免在生命周期之外持有宿主对象。 */
     private get context(): IContext {
@@ -139,6 +141,8 @@ export default class ButtonInSiYuan extends Plugin {
     }
 
     onunload() {
+        this.skillSyncSeq++;
+        this.cancelPendingIconWait();
         this.eventBus.off("click-blockicon", this.blockIconMenu);
         this.removeTopBar(TOPBAR_ID);
         this.syncSidebarDock(false);
@@ -164,11 +168,7 @@ export default class ButtonInSiYuan extends Plugin {
             this.syncSidebarDock(next.sidebar);
         }
         if (next.agentSkill !== previous.agentSkill) {
-            if (next.agentSkill) {
-                await installAgentSkill(this.name);
-            } else {
-                await removeAgentSkill(this.name);
-            }
+            await this.syncAgentSkill(next.agentSkill);
         }
         await this.sidebar.reloadConfig();
     }
@@ -195,12 +195,43 @@ export default class ButtonInSiYuan extends Plugin {
             slashFilter: this.protyleSlash[0].filter,
         });
         if (this.settings.agentSkill) {
-            await installAgentSkill(this.name);
+            await this.syncAgentSkill(true);
         }
         // 补齐按钮块上的资源引用属性：脚本文件不该出现在「未引用的资源文件」里被清理掉
         await syncAssetReferences(this.context);
         // 侧边栏默认开启：按设置状态注册或隐藏 Dock
         this.syncSidebarDock(this.settings.sidebar);
+    }
+
+    private cancelPendingIconWait() {
+        this.cancelIconWait?.();
+        this.cancelIconWait = undefined;
+    }
+
+    /**
+     * 按当前开关同步 Agent 技能。
+     *
+     * 开启时若宿主图标脚本尚未加载完（冷启动时 `onload` 早于 `loadAssets`），改为后台等图标就绪后再写入，
+     * 既避免 `references/icons.md` 漏掉内置图标，也不阻塞设置面板注册与侧边栏挂载；
+     * 等待期间若开关被关闭或插件卸载，通过序号与取消函数放弃这次写入。
+     */
+    private syncAgentSkill(enabled: boolean): Promise<void> | void {
+        const seq = ++this.skillSyncSeq;
+        this.cancelPendingIconWait();
+        if (!enabled) {
+            return removeAgentSkill(this.name);
+        }
+        if (areHostIconsReady()) {
+            return installAgentSkill(this.name);
+        }
+        log.debug("waiting for host icon scripts before installing the agent skill");
+        this.cancelIconWait = whenHostIconsReady(() => {
+            this.cancelIconWait = undefined;
+            if (seq !== this.skillSyncSeq || !this.settings.agentSkill) {
+                return;
+            }
+            void installAgentSkill(this.name);
+        });
     }
 
     private syncSidebarDock(enabled: boolean) {
@@ -464,11 +495,7 @@ export default class ButtonInSiYuan extends Plugin {
         if (next.agentSkill === previous.agentSkill) {
             return;
         }
-        if (next.agentSkill) {
-            await installAgentSkill(this.name);
-        } else {
-            await removeAgentSkill(this.name);
-        }
+        await this.syncAgentSkill(next.agentSkill);
     }
 
     /**
