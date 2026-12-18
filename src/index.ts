@@ -151,7 +151,7 @@ export default class ButtonInSiYuan extends Plugin {
     }
 
     /**
-     * 存储数据被同步或外部写入（例如 Agent 修改 `sidebar/config.json`）时刷新设置与侧边栏面板，
+     * 存储数据被同步或外部写入（例如 Agent 修改 `sidebar/` 下的分组或按钮文件）时刷新设置与侧边栏面板，
      * 避免宿主因未覆盖该方法而整插件重载。
      */
     async onDataChanged(reason?: TPluginDataChangeReason) {

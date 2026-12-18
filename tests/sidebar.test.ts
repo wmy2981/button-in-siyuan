@@ -1,9 +1,10 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
+import {SIDEBAR_BUTTONS_DIR, SIDEBAR_GROUPS_PATH} from "../src/core/pluginPaths";
 import {SidebarController} from "../src/ui/managers/sidebar";
 import {setMobileSafeMode} from "../src/ui/safeMode";
 import type {ISidebarData} from "../src/ui/managers/sidebarStore";
-import {serializeSidebarData} from "../src/ui/managers/sidebarStore";
-import {flushPromises, makeContext, readFileText, textResponse, touchEvent} from "./helpers";
+import {serializeSidebarButtonFile, serializeSidebarGroups} from "../src/ui/managers/sidebarStore";
+import {flushPromises, jsonResponse, makeContext, readFileText, textResponse, touchEvent} from "./helpers";
 import {Dialog, fetchSyncPost, getActiveEditor, Menu, platformUtils} from "./mocks/siyuan";
 
 const sampleData = (): ISidebarData => ({
@@ -35,7 +36,26 @@ const sampleData = (): ISidebarData => ({
     ],
 });
 
-let storedRaw = "";
+const seedStorage = (target: Map<string, string>, data: ISidebarData) => {
+    target.clear();
+    target.set(SIDEBAR_GROUPS_PATH, serializeSidebarGroups(data.groups));
+    data.groups.forEach((group) => {
+        group.buttons.forEach((button, index) => {
+            target.set(
+                `${SIDEBAR_BUTTONS_DIR}/${button.id}.json`,
+                serializeSidebarButtonFile({groupId: group.id, order: index, config: button.config}),
+            );
+        });
+    });
+    data.ungrouped.forEach((button, index) => {
+        target.set(
+            `${SIDEBAR_BUTTONS_DIR}/${button.id}.json`,
+            serializeSidebarButtonFile({order: index, config: button.config}),
+        );
+    });
+};
+
+let storedFiles = new Map<string, string>();
 let currentNoteSql: Array<{id: string; content: string}> = [];
 let currentNoteOrders: string[] | null = null;
 let controller: SidebarController | undefined;
@@ -43,7 +63,8 @@ let controller: SidebarController | undefined;
 beforeEach(() => {
     window.localStorage.clear();
     setMobileSafeMode(false);
-    storedRaw = serializeSidebarData(sampleData());
+    storedFiles = new Map();
+    seedStorage(storedFiles, sampleData());
     currentNoteSql = [];
     currentNoteOrders = null;
     window.siyuan = {
@@ -56,17 +77,41 @@ beforeEach(() => {
     } as never;
     getActiveEditor.mockReturnValue(undefined);
 
-    vi.mocked(fetch).mockImplementation(async (input) => {
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
         if (input === "/api/file/getFile") {
-            return textResponse(storedRaw);
+            const path = JSON.parse(String((init as RequestInit).body)).path as string;
+            if (!storedFiles.has(path)) {
+                return jsonResponse({code: 404, msg: "not found"}, {status: 202});
+            }
+            return textResponse(storedFiles.get(path)!);
         }
         return textResponse("{}");
     });
 
     fetchSyncPost.mockImplementation(async (url, body) => {
+        if (url === "/api/file/readDir") {
+            const dir = (body as {path: string}).path;
+            const prefix = `${dir}/`;
+            const entries = Array.from(storedFiles.keys())
+                .filter((path) => path.startsWith(prefix) && !path.slice(prefix.length).includes("/"))
+                .map((path) => ({name: path.slice(prefix.length), isDir: false}));
+            if (entries.length === 0) {
+                return {code: 404, msg: "not found", data: null};
+            }
+            return {code: 0, data: entries};
+        }
         if (url === "/api/file/putFile") {
             const form = body as FormData;
-            storedRaw = await readFileText(form.get("file") as File);
+            const path = String(form.get("path"));
+            storedFiles.set(path, await readFileText(form.get("file") as File));
+            return {code: 0, data: null};
+        }
+        if (url === "/api/file/removeFile") {
+            const path = (body as {path: string}).path;
+            if (!storedFiles.has(path)) {
+                return {code: 404, msg: "not found", data: null};
+            }
+            storedFiles.delete(path);
             return {code: 0, data: null};
         }
         if (url === "/api/query/sql") {
@@ -213,6 +258,8 @@ describe("SidebarController", () => {
         const ungroupedLabels = Array.from(container.querySelectorAll('[data-bis-section="ungrouped"] .bis-sidebar__button-text'))
             .map((el) => el.textContent);
         expect(ungroupedLabels).toEqual(["Loose", "Alpha", "Beta"]);
+        // 仅删除分组时，原按钮文件保留且 groupId 已移除
+        expect(JSON.parse(storedFiles.get(`${SIDEBAR_BUTTONS_DIR}/b1.json`)!)).not.toHaveProperty("groupId");
     });
 
     it("lists only group names (without scope) in move-to-group submenu and runs custom button", async () => {
@@ -261,7 +308,7 @@ describe("SidebarController", () => {
     });
 
     it("shows empty state with hidden group hint when all groups are outside current scope", async () => {
-        storedRaw = serializeSidebarData({
+        seedStorage(storedFiles, {
             groups: [{id: "g-work", name: "Work", scope: {type: "notebook", notebookId: "box-work"}, buttons: []}],
             ungrouped: [],
         });
@@ -271,16 +318,27 @@ describe("SidebarController", () => {
         expect(empty.textContent).toContain("sidebarEmptyHiddenHint");
     });
 
-    it("reloads config when external file changes arrive via reloadConfig", async () => {
+    it("reloads config when external file changes arrive via reloadConfig and isolates broken button files", async () => {
+        storedFiles.set(`${SIDEBAR_BUTTONS_DIR}/broken.json`, "{bad json");
         const {container} = await mountPanel();
+        // 单个损坏按钮文件不影响其余分组与按钮渲染
+        expect(container.querySelector('[data-bis-group-id="g-global"]')).not.toBeNull();
         expect(container.querySelector('[data-bis-group-id="g-agent"]')).toBeNull();
 
-        storedRaw = serializeSidebarData({
-            groups: [{id: "g-agent", name: "Agent Added", scope: {type: "global"}, buttons: []}],
-            ungrouped: [],
-        });
+        storedFiles.set(SIDEBAR_GROUPS_PATH, serializeSidebarGroups([
+            {id: "g-agent", name: "Agent Added", scope: {type: "global"}},
+        ]));
+        storedFiles.set(
+            `${SIDEBAR_BUTTONS_DIR}/agent-btn.json`,
+            serializeSidebarButtonFile({groupId: "g-agent", config: {text: "From Agent", icon: ""}}),
+        );
         await controller!.reloadConfig();
         expect(container.querySelector('[data-bis-group-id="g-agent"]')).not.toBeNull();
+        expect(container.querySelector('[data-bis-button-id="agent-btn"]')?.textContent).toContain("From Agent");
+        // 原来属于 g-global 的 b1/b2 未丢失，因分组已不存在回落到未分组展示
+        expect(container.querySelector('[data-bis-section="ungrouped"] [data-bis-button-id="b1"]')).not.toBeNull();
+        // 损坏文件仍被保留在盘上
+        expect(storedFiles.get(`${SIDEBAR_BUTTONS_DIR}/broken.json`)).toBe("{bad json");
     });
 
     it("keeps dragging class intact across dragover and only adds enter animation to newly revealed groups", async () => {

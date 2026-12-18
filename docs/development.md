@@ -304,9 +304,13 @@ src/
   **设置读出来之前的调用会被丢掉**，所以「插件已加载」这类启动信息放在 `initSettings()` 里打。
 * **侧边栏分组按钮面板**（issue #52，`src/ui/managers/sidebar.ts` / `sidebarStore.ts` / `src/ui/dialogs/groupDialog.ts`）：
   设置项 `sidebar` 默认开启；开启时经 `addDock` 注册到 `RightTop`（移动端由宿主映射到右侧抽屉），关闭时 `removeDock`
-  且不删数据。分组与按钮数据存放在 `data/storage/petal/button-in-siyuan/sidebar/config.json`（与 `topbar/` 完全隔离，
-  随工作空间同步）；各区域折叠状态只存本机 `localStorage`（`button-in-siyuan/sidebar-collapsed`）。
-  入口覆写了 `onDataChanged`，同步或 Agent 写入 `sidebar/config.json` 时刷新设置与面板而不触发整插件重载。
+  且不删数据。数据存放在 `data/storage/petal/button-in-siyuan/sidebar/`（与 `topbar/` 完全隔离，随工作空间同步），
+  按职责拆分为分组元信息 `groups.json` 与独立按钮文件 `buttons/<name>.json`（每个按钮自带 `groupId` 与可选 `order`）：
+  保存时按快照增量写入（仅改写真正变化的文件、先写后删）；损坏或不可读的按钮文件跳过且永不自动删除/覆盖，
+  `groups.json` 损坏时拒绝覆写并把有效按钮暂放「未分组」（保留磁盘原 `groupId` 直到用户主动改归属）。
+  各区域折叠状态只存本机 `localStorage`（`button-in-siyuan/sidebar-collapsed`）。
+  入口覆写了 `onDataChanged`，同步或 Agent 写入 `sidebar/` 下文件时刷新设置与面板而不触发整插件重载
+  （控制器在 `reloadConfig` 前等待写入队列并合并连续事件，按目录快照签名跳过自身写入）。
   「当前笔记」动态分组固定置顶，合并 SQL、活跃编辑器 DOM（排除嵌入块 `NodeBlockQueryEmbed`）与
   `/api/block/getDocBlocksOrders` 保持正文顺序，并复用 `openLink("siyuan://blocks/<id>")` 定位。
   普通分组支持 `global` / `notebook` / `document` / `documentTree` 四种作用域（子文档按 `protyle.path` 祖先段判断，

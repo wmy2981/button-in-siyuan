@@ -25,6 +25,7 @@ import type {
     ISidebarButton,
     ISidebarData,
     ISidebarGroup,
+    ISidebarStorageSnapshot,
     TSidebarScope,
     TScopeMatchStatus,
 } from "./sidebarStore";
@@ -34,6 +35,7 @@ import {
     CURRENT_NOTE_SECTION_KEY,
     duplicateButton,
     emptySidebarData,
+    emptySidebarSnapshot,
     evaluateGroupScope,
     groupSectionKey,
     loadCollapsedSections,
@@ -44,6 +46,7 @@ import {
     removeGroup,
     saveCollapsedSections,
     saveSidebarData,
+    SidebarSaveError,
     UNGROUPED_SECTION_KEY,
     updateButton,
     updateGroup,
@@ -305,7 +308,8 @@ export class SidebarController {
     private showAllButton?: Element;
 
     private data: ISidebarData = emptySidebarData();
-    private lastSavedRaw = "";
+    private snapshot: ISidebarStorageSnapshot = emptySidebarSnapshot();
+    private hasLoadedConfig = false;
     private collapsed: Set<string> = new Set();
     private showAll = false;
     private searchKeyword = "";
@@ -323,6 +327,7 @@ export class SidebarController {
     private currentNoteSeq = 0;
     private docInfoSeq = 0;
     private configSeq = 0;
+    private reloadToken = 0;
     private refreshTimer = 0;
     private destroyTimer = 0;
     private writeQueue: Promise<unknown> = Promise.resolve();
@@ -548,18 +553,25 @@ export class SidebarController {
         if (!this.mounted) {
             return;
         }
+        // 等当前写入队列落盘并合并期间的多次 onDataChanged，避免读到多文件保存的半成品状态
+        const token = ++this.reloadToken;
+        await this.writeQueue;
+        if (!this.mounted || token !== this.reloadToken) {
+            return;
+        }
         const seq = ++this.configSeq;
         const context = this.getContext();
         try {
-            const {data, raw} = await loadSidebarData(context.i18n.defaultButtonText);
+            const {data, snapshot} = await loadSidebarData(context.i18n.defaultButtonText);
             if (!this.mounted || seq !== this.configSeq) {
                 return;
             }
-            if (raw === this.lastSavedRaw && this.lastSavedRaw !== "") {
+            if (this.hasLoadedConfig && snapshot.signature === this.snapshot.signature) {
                 return;
             }
             this.data = data;
-            this.lastSavedRaw = raw;
+            this.snapshot = snapshot;
+            this.hasLoadedConfig = true;
             await this.refreshDocTargets();
             if (this.mounted && seq === this.configSeq) {
                 this.render({animateLayout: true});
@@ -587,15 +599,21 @@ export class SidebarController {
     }
 
     private async forceReloadConfig() {
+        const token = ++this.reloadToken;
+        await this.writeQueue;
+        if (!this.mounted || token !== this.reloadToken) {
+            return;
+        }
         const seq = ++this.configSeq;
         const context = this.getContext();
         try {
-            const {data, raw} = await loadSidebarData(context.i18n.defaultButtonText);
+            const {data, snapshot} = await loadSidebarData(context.i18n.defaultButtonText);
             if (!this.mounted || seq !== this.configSeq) {
                 return;
             }
             this.data = data;
-            this.lastSavedRaw = raw;
+            this.snapshot = snapshot;
+            this.hasLoadedConfig = true;
             await this.refreshDocTargets();
         } catch (error) {
             log.error("failed to load sidebar config", {error});
@@ -945,15 +963,23 @@ export class SidebarController {
         }
     }
 
-    private commitData(next: ISidebarData, options: {silent?: boolean} = {}): Promise<boolean> {
-        if (next === this.data) {
-            return Promise.resolve(true);
-        }
+    private commitData(
+        mutate: (current: ISidebarData) => ISidebarData,
+        options: {silent?: boolean} = {},
+    ): Promise<boolean> {
         const task = this.writeQueue.then(async () => {
+            const next = mutate(this.data);
+            if (next === this.data) {
+                return true;
+            }
+            // 使写入前已经在途的 reloadConfig 失效，避免旧快照回写覆盖新改动
+            const seq = ++this.configSeq;
             try {
-                const raw = await saveSidebarData(next);
-                this.data = next;
-                this.lastSavedRaw = raw;
+                const saved = await saveSidebarData(next, this.snapshot);
+                this.data = saved.data;
+                this.snapshot = saved.snapshot;
+                this.hasLoadedConfig = true;
+                this.configSeq = Math.max(this.configSeq, seq) + 1;
                 await this.refreshDocTargets();
                 if (this.mounted) {
                     this.render({animateLayout: true});
@@ -961,6 +987,24 @@ export class SidebarController {
                 return true;
             } catch (error) {
                 log.error("failed to save sidebar config", {error});
+                if (error instanceof SidebarSaveError) {
+                    this.snapshot = error.snapshot;
+                    this.hasLoadedConfig = true;
+                    // 多文件写入中途失败时重新以磁盘为准，避免内存与磁盘分裂
+                    try {
+                        const synced = await loadSidebarData(this.getContext().i18n.defaultButtonText);
+                        this.data = synced.data;
+                        this.snapshot = synced.snapshot;
+                        this.hasLoadedConfig = true;
+                        this.configSeq++;
+                        await this.refreshDocTargets();
+                        if (this.mounted) {
+                            this.render({animateLayout: true});
+                        }
+                    } catch (reloadError) {
+                        log.warn("failed to resync sidebar state after partial save failure", {reloadError});
+                    }
+                }
                 if (!options.silent) {
                     showMessage(this.getContext().i18n.sidebarSaveFailed);
                 }
@@ -1074,12 +1118,11 @@ export class SidebarController {
             group,
             activeDoc: this.activeDoc,
             docInfoMap: this.docInfoMap,
-            onSave: (name, scope) => {
-                const next = group
-                    ? updateGroup(this.data, group.id, name, scope)
-                    : addGroup(this.data, name, scope).data;
-                return this.commitData(next);
-            },
+            onSave: (name, scope) => this.commitData((current) => (
+                group
+                    ? updateGroup(current, group.id, name, scope)
+                    : addGroup(current, name, scope).data
+            )),
             onClosed: restore,
         }));
     }
@@ -1102,12 +1145,13 @@ export class SidebarController {
             discardTip: i18n.sidebarDiscardChangesTip,
             onSave: async (config, nextGroupId) => {
                 const targetGroup = nextGroupId ?? "";
-                const next = button
-                    ? updateButton(this.data, button.id, config, targetGroup)
-                    : addButton(this.data, config, targetGroup).data;
-                return this.commitData(next);
+                return this.commitData((current) => (
+                    button
+                        ? updateButton(current, button.id, config, targetGroup)
+                        : addButton(current, config, targetGroup).data
+                ));
             },
-            onDelete: button ? async () => this.commitData(removeButton(this.data, button.id), {silent: true}) : undefined,
+            onDelete: button ? async () => this.commitData((current) => removeButton(current, button.id), {silent: true}) : undefined,
             onRun: (config) => runAction(context, {blockID: "", config}),
             onClosed: restore,
         }));
@@ -1136,7 +1180,7 @@ export class SidebarController {
             tip: i18n.sidebarDeleteButtonTip,
             confirm: i18n.confirmDelete,
         }, () => {
-            void this.commitData(removeButton(this.data, button.id));
+            void this.commitData((current) => removeButton(current, button.id));
         });
     }
 
@@ -1168,7 +1212,7 @@ export class SidebarController {
 
     private requestDeleteGroup(group: ISidebarGroup) {
         if (!group.buttons.length) {
-            void this.commitData(removeGroup(this.data, group.id, false));
+            void this.commitData((current) => removeGroup(current, group.id, false));
             return;
         }
         const context = this.getContext();
@@ -1200,11 +1244,11 @@ export class SidebarController {
         dialog.element.querySelector('[data-bis="cancel"]')?.addEventListener("click", () => dialog.destroy());
         dialog.element.querySelector('[data-bis="keep-buttons"]')?.addEventListener("click", () => {
             dialog.destroy();
-            void this.commitData(removeGroup(this.data, group.id, true));
+            void this.commitData((current) => removeGroup(current, group.id, true));
         });
         deleteAllButton?.addEventListener("click", () => {
             dialog.destroy();
-            void this.commitData(removeGroup(this.data, group.id, false));
+            void this.commitData((current) => removeGroup(current, group.id, false));
         });
     }
 
@@ -1231,20 +1275,20 @@ export class SidebarController {
         menu.addItem({
             icon: "iconCopy",
             label: i18n.sidebarMenuDuplicate,
-            click: () => void this.commitData(duplicateButton(this.data, button.id)),
+            click: () => void this.commitData((current) => duplicateButton(current, button.id)),
         });
         const moveSubmenu: IMenu[] = [
             ...this.data.groups.map((target) => ({
                 label: target.name,
                 checked: target.id === groupId,
                 disabled: target.id === groupId,
-                click: () => void this.commitData(moveButton(this.data, button.id, target.id)),
+                click: () => void this.commitData((current) => moveButton(current, button.id, target.id)),
             })),
             {
                 label: i18n.sidebarUngrouped,
                 checked: groupId === "",
                 disabled: groupId === "",
-                click: () => void this.commitData(moveButton(this.data, button.id, "")),
+                click: () => void this.commitData((current) => moveButton(current, button.id, "")),
             },
         ];
         menu.addItem({
@@ -1259,7 +1303,8 @@ export class SidebarController {
             disabled: index <= 0,
             click: () => {
                 if (index > 0) {
-                    void this.commitData(moveButton(this.data, button.id, groupId, siblings[index - 1].id, "before"));
+                    const targetId = siblings[index - 1].id;
+                    void this.commitData((current) => moveButton(current, button.id, groupId, targetId, "before"));
                 }
             },
         });
@@ -1269,7 +1314,8 @@ export class SidebarController {
             disabled: index < 0 || index >= siblings.length - 1,
             click: () => {
                 if (index >= 0 && index < siblings.length - 1) {
-                    void this.commitData(moveButton(this.data, button.id, groupId, siblings[index + 1].id, "after"));
+                    const targetId = siblings[index + 1].id;
+                    void this.commitData((current) => moveButton(current, button.id, groupId, targetId, "after"));
                 }
             },
         });
@@ -1345,7 +1391,8 @@ export class SidebarController {
             disabled: visibleIndex <= 0,
             click: () => {
                 if (visibleIndex > 0) {
-                    void this.commitData(moveGroup(this.data, group.id, visibleGroupIds[visibleIndex - 1], "before"));
+                    const targetId = visibleGroupIds[visibleIndex - 1];
+                    void this.commitData((current) => moveGroup(current, group.id, targetId, "before"));
                 }
             },
         });
@@ -1355,7 +1402,8 @@ export class SidebarController {
             disabled: visibleIndex < 0 || visibleIndex >= visibleGroupIds.length - 1,
             click: () => {
                 if (visibleIndex >= 0 && visibleIndex < visibleGroupIds.length - 1) {
-                    void this.commitData(moveGroup(this.data, group.id, visibleGroupIds[visibleIndex + 1], "after"));
+                    const targetId = visibleGroupIds[visibleIndex + 1];
+                    void this.commitData((current) => moveGroup(current, group.id, targetId, "after"));
                 }
             },
         });
@@ -1581,7 +1629,7 @@ export class SidebarController {
             const {buttonId} = this.dragState;
             this.dragState = null;
             this.clearDropIndicators(true);
-            void this.commitData(moveButton(this.data, buttonId, targetGroupId));
+            void this.commitData((current) => moveButton(current, buttonId, targetGroupId));
         });
     }
 
@@ -1652,7 +1700,7 @@ export class SidebarController {
                 const {buttonId} = this.dragState;
                 this.dragState = null;
                 this.clearDropIndicators(true);
-                void this.commitData(moveButton(this.data, buttonId, groupId, item.id, position));
+                void this.commitData((current) => moveButton(current, buttonId, groupId, item.id, position));
             });
         } else {
             // 移动端禁用拖拽，避免与长按打开操作菜单冲突
@@ -1914,7 +1962,7 @@ export class SidebarController {
                     const {groupId} = this.dragState;
                     this.dragState = null;
                     this.clearDropIndicators(true);
-                    void this.commitData(moveGroup(this.data, groupId, group.id, position));
+                    void this.commitData((current) => moveGroup(current, groupId, group.id, position));
                 });
             } else {
                 header.draggable = false;

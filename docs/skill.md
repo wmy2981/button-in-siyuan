@@ -168,17 +168,23 @@ current document.
 
 ## Sidebar grouped buttons
 
-The sidebar panel stores its groups and custom buttons separately from `topbar/` in one JSON file synced with
-the workspace:
+The sidebar panel stores its groups and custom buttons separately from `topbar/` under a synced workspace
+directory, split so that editing or breaking one button cannot affect other buttons or groups:
 
 ```
-data/storage/petal/button-in-siyuan/sidebar/config.json
+data/storage/petal/button-in-siyuan/sidebar/groups.json
+data/storage/petal/button-in-siyuan/sidebar/buttons/<name>.json
 ```
 
-Read the existing file first, apply changes, and write it back with the `file` tool or `/api/file/putFile` using
-the full workspace path above (the parent directory is created on the first write). Writing this file notifies
-the plugin to reload the configuration without a restart. Collapse state is stored per device and does not live
-in this file.
+Use the `file` tool or `/api/file/putFile` (and `/api/file/removeFile` to delete a button) with the full
+workspace paths above; parent directories are created on the first write. Writing or removing any file under
+`sidebar/` notifies the plugin to reload without a restart. Collapse state is stored per device and does not
+live in these files.
+
+### Group metadata (`sidebar/groups.json`)
+
+Read the existing file first (if present), apply changes, and write it back. Array order determines the display
+order of groups.
 
 ```json
 {
@@ -189,30 +195,17 @@ in this file.
             "scope": {
                 "type": "notebook",
                 "notebookId": "20240101000000-box1234"
-            },
-            "buttons": [
-                {
-                    "id": "20261218130001-def5678",
-                    "text": "Daily note",
-                    "icon": "iconCalendar",
-                    "color": 2,
-                    "action": {"type": "command", "command": "dailyNote"}
-                }
-            ]
+            }
         }
-    ],
-    "ungrouped": []
+    ]
 }
 ```
-
-Array order determines display order for both `groups` and each `buttons` / `ungrouped` list.
 
 | Group field | Meaning |
 | --- | --- |
 | `id` | Stable unique string identifier (preserve existing IDs when editing; generate a new unique string such as a SiYuan node ID when adding). |
 | `name` | Required non-empty group name. Groups with an empty name are skipped. |
 | `scope` | Optional visibility rule; omitting it defaults to `{"type":"global"}`. |
-| `buttons` | Ordered array of sidebar button objects belonging to this group. |
 
 | `scope` | Meaning |
 | --- | --- |
@@ -221,11 +214,39 @@ Array order determines display order for both `groups` and each `buttons` / `ung
 | `{"type":"document","documentId":"…"}` | Active only when that exact document is open (resolve IDs via `sql` or the `block` tool). |
 | `{"type":"documentTree","documentId":"…"}` | Active when that document or any of its descendant subdocuments is open. |
 
-Each entry in `buttons` or `ungrouped` carries `id` (unique string) plus the same payload fields as a button
-block: `text`, `icon`, optional `color` (1–12; unlike `topbar/`, `color` is supported here), and optional
-`action` (`link`, `script`, `file`, `command`, `prompt`). Invalid entries (non-object or carrying none of
-`text` / `icon` / `color` / `action`) are skipped and logged. Like `topbar/`, a custom sidebar button has no
-block context (`blockID` is `""` and `protyle` is `undefined` in an inline script).
+If `groups.json` is malformed, the plugin leaves it untouched on disk (never overwrites it) and keeps all valid
+buttons reachable as ungrouped while preserving each button's original `groupId` until `groups.json` is fixed.
+
+### Button files (`sidebar/buttons/<name>.json`)
+
+Like `topbar/`, each custom sidebar button is one standalone `.json` file whose file name (without `.json`) is
+its stable identity. You may name a new file with a SiYuan node ID or any safe descriptive file name (no `/`,
+`\` or null bytes; must end in `.json`). Deleting the file removes the button.
+
+```json
+{
+    "groupId": "20261218130000-abc1234",
+    "order": 0,
+    "text": "Daily note",
+    "icon": "iconCalendar",
+    "color": 2,
+    "action": {"type": "command", "command": "dailyNote"}
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `groupId` | Optional. ID of the group in `groups.json` this button belongs to. Omit (or use `""`) for ungrouped. If it points to a missing group ID, the button is shown as ungrouped without erasing `groupId` from disk. |
+| `order` | Optional finite number controlling position within its group (or ungrouped), ascending. Buttons with `order` come before buttons without it; ties break by file name (`localeCompare`). |
+| `text` | Button label. Empty falls back to the plugin's default label. |
+| `icon` | Optional exact id from `references/icons.md`; omit or use `""` for no icon. |
+| `color` | Optional integer 1–12 (unlike `topbar/`, `color` is supported here). Omit for the theme's primary colour. |
+| `action` | Optional, the same forms as the block payload (`link`, `script`, `file`, `command`, `prompt`). |
+
+Write each button file as one indented JSON object. Empty files, invalid JSON, non-objects, or objects carrying
+none of `text` / `icon` / `color` / `action` are skipped and logged — the plugin never deletes or overwrites
+skipped files. Like `topbar/`, a custom sidebar button has no block context (`blockID` is `""` and `protyle` is
+`undefined` in an inline script).
 
 ## Reporting from a script
 

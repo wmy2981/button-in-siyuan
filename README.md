@@ -20,8 +20,8 @@ Insert native SiYuan buttons into documents, with text, a built-in icon and a li
   like a button block.
 * Sidebar grouped button panel (on by default in plugin settings): supported on both desktop and mobile,
   with collapsible groups scoped to global, a notebook, a document or a document and its subdocuments,
-  plus a pinned "Current note" group. Stored separately in `sidebar/config.json`, independent of top bar
-  quick actions.
+  plus a pinned "Current note" group. Stored separately under `sidebar/` (`groups.json` for groups and
+  `buttons/*.json` for individual buttons), independent of top bar quick actions.
 
 ## Install
 

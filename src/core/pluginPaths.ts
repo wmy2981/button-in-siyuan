@@ -23,8 +23,11 @@ export const ASSET_SCRIPT_DIR = "data/assets/";
 /** 侧边栏分组按钮面板的数据目录（与 `topbar/` 隔离，随工作空间同步）。 */
 export const SIDEBAR_DIR = `${PLUGIN_STORAGE_DIR}/sidebar`;
 
-/** 侧边栏分组与按钮配置文件（工作空间相对路径）。 */
-export const SIDEBAR_CONFIG_PATH = `${SIDEBAR_DIR}/config.json`;
+/** 侧边栏分组定义文件（工作空间相对路径）。 */
+export const SIDEBAR_GROUPS_PATH = `${SIDEBAR_DIR}/groups.json`;
+
+/** 侧边栏按钮目录：每个按钮块独立存为一个 JSON 文件（工作空间相对路径）。 */
+export const SIDEBAR_BUTTONS_DIR = `${SIDEBAR_DIR}/buttons`;
 
 /** 所有允许存放按钮脚本的目录，路径统一以工作空间根为基准。 */
 export const SCRIPT_DIRECTORIES = [ASSET_SCRIPT_DIR, PLUGIN_SCRIPT_DIR] as const;
