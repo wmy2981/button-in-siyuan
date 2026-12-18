@@ -119,6 +119,7 @@
   "sidebarUngrouped": "Ungrouped",
   "sidebarEmpty": "No visible buttons or groups",
   "sidebarEmptyHiddenHint": "{{count}} group(s) hidden outside the current scope",
+  "sidebarGroupEmpty": "No buttons in this group",
   "sidebarSearchEmpty": "No matching buttons or groups",
   "sidebarLoadFailed": "Reading the sidebar config failed; see the console",
   "sidebarSaveFailed": "Saving the sidebar config failed; see the console",

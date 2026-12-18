@@ -119,6 +119,7 @@
   "sidebarUngrouped": "未分组",
   "sidebarEmpty": "当前没有可显示的按钮或分组",
   "sidebarEmptyHiddenHint": "当前作用域外还有 {{count}} 个分组已隐藏",
+  "sidebarGroupEmpty": "此分组下无按钮",
   "sidebarSearchEmpty": "没有匹配的按钮或分组",
   "sidebarLoadFailed": "读取侧边栏配置失败，详见控制台",
   "sidebarSaveFailed": "保存侧边栏配置失败，详见控制台",

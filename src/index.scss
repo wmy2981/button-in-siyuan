@@ -791,11 +791,15 @@
         flex-wrap: wrap;
         gap: 6px;
         padding: 6px 4px 4px;
+    }
 
-        // 空分组保留最小拖放区高度，方便把按钮拖入空分组
-        &:empty {
-            min-height: 18px;
-        }
+    &__group-empty {
+        width: 100%;
+        padding: 2px 4px;
+        line-height: 20px;
+        user-select: none;
+        pointer-events: none;
+        opacity: .72;
     }
 
     &__button {

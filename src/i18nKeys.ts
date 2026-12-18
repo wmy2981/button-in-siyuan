@@ -127,6 +127,7 @@ export type II18n = {
     sidebarUngrouped: string;
     sidebarEmpty: string;
     sidebarEmptyHiddenHint: string;
+    sidebarGroupEmpty: string;
     sidebarSearchEmpty: string;
     sidebarLoadFailed: string;
     sidebarSaveFailed: string;

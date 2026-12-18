@@ -127,7 +127,11 @@ describe("SidebarController", () => {
         // 开启「显示全部分组」后展示未命中与目标已失效的分组并区分视觉状态
         container.querySelector<HTMLButtonElement>('[data-bis="toggle-show-all"]')!.click();
         expect(container.querySelector('[data-bis-group-id="g-work"]')?.classList.contains("bis-sidebar__group--unmatched")).toBe(true);
-        expect(container.querySelector('[data-bis-group-id="g-missing"]')?.classList.contains("bis-sidebar__group--invalid")).toBe(true);
+        const missingGroup = container.querySelector('[data-bis-group-id="g-missing"]');
+        expect(missingGroup?.classList.contains("bis-sidebar__group--invalid")).toBe(true);
+        // 空分组展开时提示无按钮，非空分组不显示该提示
+        expect(missingGroup?.querySelector('[data-bis="group-empty"]')?.textContent).toBe("sidebarGroupEmpty");
+        expect(container.querySelector('[data-bis-group-id="g-global"] [data-bis="group-empty"]')).toBeNull();
     });
 
     it("pins current note button blocks in exact document order and locates on menu click", async () => {

@@ -1852,11 +1852,19 @@ export class SidebarController {
             const {collapse, list} = createCollapseWrapper(isCollapsed);
             this.attachButtonDropZone(list, group.id, searching);
             const allowButtonEnter = registerSection(section, sectionKey, header, collapse, isCollapsed);
-            matchedButtons.forEach((item) => {
-                const button = this.renderCustomButton(item, group.id, group.buttons, searching);
-                registerButton(button, `btn:${item.id}`, sectionKey, allowButtonEnter, isCollapsed);
-                list.append(button);
-            });
+            if (matchedButtons.length === 0) {
+                const empty = document.createElement("div");
+                empty.className = "bis-sidebar__group-empty ft__on-surface ft__smaller";
+                empty.dataset.bis = "group-empty";
+                empty.textContent = i18n.sidebarGroupEmpty;
+                list.append(empty);
+            } else {
+                matchedButtons.forEach((item) => {
+                    const button = this.renderCustomButton(item, group.id, group.buttons, searching);
+                    registerButton(button, `btn:${item.id}`, sectionKey, allowButtonEnter, isCollapsed);
+                    list.append(button);
+                });
+            }
             section.append(header, collapse);
             body.append(section);
         }
