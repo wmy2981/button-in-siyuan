@@ -536,29 +536,12 @@
     height: 100%;
     min-height: 0;
 
-    &__header {
-        flex-shrink: 0;
-
-        button.block__icon {
-            border: 0;
-            background-color: transparent;
-            cursor: pointer;
-            opacity: 1;
-            transition: var(--b3-transition);
-
-            &:active:not(:disabled) {
-                transform: scale(.94);
-            }
-        }
-    }
-
-    &__icon--active {
-        color: var(--b3-theme-primary);
-        background-color: var(--b3-list-hover);
-    }
-
-    // 移动端禁用系统拖拽与长按呼出菜单，避免与长按打开操作抽屉冲突
+    // 移动端禁用系统拖拽与长按呼出菜单，避免与长按打开操作抽屉冲突；底部预留安全区
     &--mobile {
+        .bis-sidebar__body {
+            padding-bottom: calc(12px + var(--mobile-bottom-bar-safe-area, env(safe-area-inset-bottom)));
+        }
+
         .bis-sidebar__button,
         .bis-sidebar__group-header {
             user-select: none;
@@ -916,6 +899,20 @@
 
     &__empty-hint {
         margin-top: 4px;
+    }
+}
+
+// 触摸输入下直接显示桌面布局的侧栏顶栏按钮，对齐思源原生 `.body--touch-input .sy__file`
+.body--touch-input .bis-sidebar.file-tree {
+    .block__icons .block__icon {
+        display: flex;
+        opacity: 1;
+        transition: none;
+    }
+
+    .block__icons .fn__space {
+        display: block;
+        transition: none;
     }
 }
 
