@@ -9,7 +9,7 @@ import {openButtonBlockEditor} from "../dialogs/editDialog";
 import {createIconElement} from "../dialogs/icon";
 import {createLogger} from "../../core/logger";
 import {getMobileSafeMode} from "../safeMode";
-import {PLUGIN_STORAGE_DIR} from "../../core/pluginPaths";
+import {TOPBAR_DIR} from "../../core/pluginPaths";
 
 const log = createLogger("topBar");
 
@@ -20,7 +20,7 @@ const log = createLogger("topBar");
  * 直接在这个目录里新建 / 编辑文件，菜单就会跟着变。内容与按钮块的 payload 同形，只是不保存 `color`
  * （issue 要求快捷操作只允许编辑文本、图标与操作，配色不可改）。
  */
-export const TOPBAR_DIR = `${PLUGIN_STORAGE_DIR}/topbar`;
+export {TOPBAR_DIR};
 
 const TOPBAR_EXT = ".json";
 
@@ -156,8 +156,14 @@ const createTopBarFileName = (existing: Set<string>) => {
 };
 
 /** 在快捷操作编辑窗口里跑一次当前表单：与点击顶栏菜单项完全同一条 runAction。 */
-const runTopBarAction = (context: IContext, config: IButtonConfig) =>
-    runAction(context, {blockID: "", config});
+const runTopBarAction = (context: IContext, config: IButtonConfig, fileName?: string) =>
+    runAction(context, {
+        blockID: "",
+        config,
+        ...(fileName && config.action?.type === "buttonLink"
+            ? {selfRef: {targetType: "topbar" as const, target: fileName}}
+            : {}),
+    });
 
 /**
  * 展开顶栏快捷操作菜单。
@@ -185,7 +191,7 @@ export const openTopBarMenu = async (context: IContext, target?: HTMLElement) =>
             icon: action.config.icon || undefined,
             click: () => {
                 log.info("top bar action clicked", {fileName: action.fileName, action: action.config.action?.type || "none"});
-                runTopBarAction(context, action.config);
+                runTopBarAction(context, action.config, action.fileName);
             },
         };
         menu.addItem(item);
@@ -295,6 +301,7 @@ export const openTopBarManager = (context: IContext) => {
     const openEditor = (action?: ITopBarAction) => {
         const open = () => openButtonBlockEditor(context, {
             blockID: "",
+            ...(action ? {selfRef: {targetType: "topbar" as const, target: action.fileName}} : {}),
             // 新建时给一个默认图标：空图标在菜单里只显示文本，用户往往还要再点一次选图标
             config: action?.config || {text: i18n.topBarDefaultText, icon: DEFAULT_BUTTON_ICON},
             title: action ? i18n.topBarEditTitle : i18n.topBarNewTitle,
@@ -324,7 +331,7 @@ export const openTopBarManager = (context: IContext) => {
                     return false;
                 }
             } : undefined,
-            onRun: (config) => runTopBarAction(context, config),
+            onRun: (config) => runTopBarAction(context, config, action?.fileName),
             onClosed: () => {
                 // 安全模式下编辑窗口关掉之后管理窗口再露出来（见 dialog.ts）
                 dialog.element.style.display = "";

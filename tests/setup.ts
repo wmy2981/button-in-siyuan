@@ -55,6 +55,7 @@ beforeEach(() => {
     resetSiyuanMock();
     resetWindow();
     setDebugEnabled(false);
+    document.head.innerHTML = "";
     document.body.innerHTML = "";
     vi.useRealTimers();
     vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", {status: 200})));
@@ -81,5 +82,6 @@ if (!Element.prototype.scrollIntoView) {
 
 afterEach(() => {
     vi.useRealTimers();
+    document.head.innerHTML = "";
     document.body.innerHTML = "";
 });

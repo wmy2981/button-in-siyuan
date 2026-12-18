@@ -1,8 +1,8 @@
 import {getFrontend, Plugin, Setting, showMessage} from "siyuan";
-import type {IEventBusMap, Protyle} from "siyuan";
-import {downloadAgentSkill, installAgentSkill, removeAgentSkill} from "./agent/agentSkill";
+import type {IEventBusMap, Protyle, TPluginDataChangeReason} from "siyuan";
+import {areHostIconsReady, downloadAgentSkill, installAgentSkill, removeAgentSkill, whenHostIconsReady} from "./agent/agentSkill";
 import {syncAssetReferences, syncRenderedAssetReference} from "./action/assetReference";
-import {createButtonBlockIconHtml} from "./button/buttonIcon";
+import {createButtonBlockIconHtml, createButtonBlockSymbol} from "./button/buttonIcon";
 import {openButtonBlockManager} from "./ui/managers/buttonManager";
 import {BUTTON_BLOCK_TYPE, DEFAULT_BUTTON_ICON, parseButtonConfig, renderButtonBlock, serializeButtonConfig} from "./button/buttonBlock";
 import type {IContext} from "./core/context";
@@ -13,6 +13,7 @@ import {getMobileSafeMode, setMobileSafeMode} from "./ui/safeMode";
 import type {ISettings, TCodeMode, TOutputMode} from "./core/settings";
 import {CODE_MODES, DEFAULT_SETTINGS, loadSettings, OUTPUT_MODES, removeSettings, saveSettings} from "./core/settings";
 import {openTopBarManager, openTopBarMenu, TOPBAR_ICON, TOPBAR_ID} from "./ui/managers/topBar";
+import {SIDEBAR_DOCK_ID, SIDEBAR_DOCK_TYPE, SIDEBAR_ICON, SidebarController} from "./ui/managers/sidebar";
 import "./index.scss";
 
 const log = createLogger("plugin");
@@ -76,6 +77,10 @@ const parseBlockInfo = (info: string) => {
 export default class ButtonInSiYuan extends Plugin {
     private isMobile = false;
     private settings: ISettings = {...DEFAULT_SETTINGS};
+    private readonly sidebar = new SidebarController(() => this.context);
+    private sidebarRegistered = false;
+    private cancelIconWait?: () => void;
+    private skillSyncSeq = 0;
 
     /** 每次取值都反映当前的 app 与 i18n，避免在生命周期之外持有宿主对象。 */
     private get context(): IContext {
@@ -94,6 +99,7 @@ export default class ButtonInSiYuan extends Plugin {
         const frontend = getFrontend();
         this.isMobile = frontend === "mobile" || frontend === "browser-mobile";
         const context = this.context;
+        this.addIcons(createButtonBlockSymbol(SIDEBAR_ICON));
         this.customBlockRenders[BUTTON_BLOCK_TYPE] = {
             render: (options) => renderButtonBlock(context, options),
         };
@@ -135,8 +141,12 @@ export default class ButtonInSiYuan extends Plugin {
     }
 
     onunload() {
+        this.skillSyncSeq++;
+        this.cancelPendingIconWait();
         this.eventBus.off("click-blockicon", this.blockIconMenu);
         this.removeTopBar(TOPBAR_ID);
+        this.syncSidebarDock(false);
+        this.sidebar.dispose();
         log.info("plugin unloaded");
         // 禁用、重载与卸载都会走到这里：宿主的 teardown 一定先跑 onunload，只有卸载时才接着补跑
         // uninstall（siyuan 的 app/src/plugin/lifecycle.ts）。所以技能在这里删一次就覆盖了「禁用」
@@ -145,8 +155,27 @@ export default class ButtonInSiYuan extends Plugin {
     }
 
     /**
-     * 从工作空间移除插件时只清掉插件设置（issue #26）：`scripts/`、`storage/` 与 `topbar/` 都是
-     * 用户内容，一律保留，重装后设置回默认。
+     * 存储数据被同步或外部写入（例如 Agent 修改 `sidebar/` 下的分组或按钮文件）时刷新设置与侧边栏面板，
+     * 避免宿主因未覆盖该方法而整插件重载。
+     */
+    async onDataChanged(reason?: TPluginDataChangeReason) {
+        log.info("plugin data changed, reloading settings and sidebar", {reason: reason || "unknown"});
+        const previous = this.settings;
+        const next = await loadSettings(this);
+        this.settings = next;
+        setDebugEnabled(next.debug);
+        if (next.sidebar !== previous.sidebar) {
+            this.syncSidebarDock(next.sidebar);
+        }
+        if (next.agentSkill !== previous.agentSkill) {
+            await this.syncAgentSkill(next.agentSkill);
+        }
+        await this.sidebar.reloadConfig();
+    }
+
+    /**
+     * 从工作空间移除插件时只清掉插件设置（issue #26）：`scripts/`、`storage/`、`topbar/` 与 `sidebar/`
+     * 都是用户内容，一律保留，重装后设置回默认。
      *
      * 这个钩子只在卸载时运行，禁用与重载只跑 `onunload`，所以不会误清设置。先禁用再卸载时插件没有
      * 实例，宿主不会调用任何钩子，设置会留在盘上。
@@ -166,10 +195,81 @@ export default class ButtonInSiYuan extends Plugin {
             slashFilter: this.protyleSlash[0].filter,
         });
         if (this.settings.agentSkill) {
-            await installAgentSkill(this.name);
+            await this.syncAgentSkill(true);
         }
         // 补齐按钮块上的资源引用属性：脚本文件不该出现在「未引用的资源文件」里被清理掉
         await syncAssetReferences(this.context);
+        // 侧边栏默认开启：按设置状态注册或隐藏 Dock
+        this.syncSidebarDock(this.settings.sidebar);
+    }
+
+    private cancelPendingIconWait() {
+        this.cancelIconWait?.();
+        this.cancelIconWait = undefined;
+    }
+
+    /**
+     * 按当前开关同步 Agent 技能。
+     *
+     * 开启时若宿主图标脚本尚未加载完（冷启动时 `onload` 早于 `loadAssets`），改为后台等图标就绪后再写入，
+     * 既避免 `references/icons.md` 漏掉内置图标，也不阻塞设置面板注册与侧边栏挂载；
+     * 等待期间若开关被关闭或插件卸载，通过序号与取消函数放弃这次写入。
+     */
+    private syncAgentSkill(enabled: boolean): Promise<void> | void {
+        const seq = ++this.skillSyncSeq;
+        this.cancelPendingIconWait();
+        if (!enabled) {
+            return removeAgentSkill(this.name);
+        }
+        if (areHostIconsReady()) {
+            return installAgentSkill(this.name);
+        }
+        log.debug("waiting for host icon scripts before installing the agent skill");
+        this.cancelIconWait = whenHostIconsReady(() => {
+            this.cancelIconWait = undefined;
+            if (seq !== this.skillSyncSeq || !this.settings.agentSkill) {
+                return;
+            }
+            void installAgentSkill(this.name);
+        });
+    }
+
+    private syncSidebarDock(enabled: boolean) {
+        if (enabled && !this.sidebarRegistered) {
+            const sidebar = this.sidebar;
+            const i18n = this.i18n as II18n;
+            this.addDock({
+                id: SIDEBAR_DOCK_ID,
+                type: SIDEBAR_DOCK_TYPE,
+                config: {
+                    position: "RightTop",
+                    size: {width: 280, height: 0},
+                    icon: SIDEBAR_ICON,
+                    title: i18n.sidebarTitle,
+                },
+                data: null,
+                init(custom) {
+                    if (custom.element instanceof HTMLElement) {
+                        sidebar.mount(custom.element);
+                    }
+                },
+                update() {
+                    sidebar.update();
+                },
+                destroy() {
+                    sidebar.unmount();
+                },
+            });
+            this.sidebarRegistered = true;
+            log.info("registered the sidebar dock", {id: SIDEBAR_DOCK_ID});
+            return;
+        }
+        if (!enabled && this.sidebarRegistered) {
+            this.removeDock(SIDEBAR_DOCK_ID);
+            this.sidebar.unmount();
+            this.sidebarRegistered = false;
+            log.info("removed the sidebar dock", {id: SIDEBAR_DOCK_ID});
+        }
     }
 
     /**
@@ -206,6 +306,9 @@ export default class ButtonInSiYuan extends Plugin {
         const skillSwitch = document.createElement("input");
         skillSwitch.type = "checkbox";
         skillSwitch.className = "b3-switch fn__flex-center";
+        const sidebarSwitch = document.createElement("input");
+        sidebarSwitch.type = "checkbox";
+        sidebarSwitch.className = "b3-switch fn__flex-center";
         const debugSwitch = document.createElement("input");
         debugSwitch.type = "checkbox";
         debugSwitch.className = "b3-switch fn__flex-center";
@@ -243,6 +346,7 @@ export default class ButtonInSiYuan extends Plugin {
                     codeWrap: wrapSelect.value as TCodeMode,
                     codeLigatures: ligatureSelect.value as TCodeMode,
                     agentSkill: skillSwitch.checked,
+                    sidebar: sidebarSwitch.checked,
                 });
             },
         });
@@ -284,6 +388,14 @@ export default class ButtonInSiYuan extends Plugin {
             createActionElement: () => {
                 skillSwitch.checked = this.settings.agentSkill;
                 return skillSwitch;
+            },
+        });
+        this.setting.addItem({
+            title: i18n.settingsSidebar,
+            description: i18n.settingsSidebarTip,
+            createActionElement: () => {
+                sidebarSwitch.checked = this.settings.sidebar;
+                return sidebarSwitch;
             },
         });
         this.setting.addItem({
@@ -377,14 +489,13 @@ export default class ButtonInSiYuan extends Plugin {
         }
         this.settings = next;
         setDebugEnabled(next.debug);
+        if (next.sidebar !== previous.sidebar) {
+            this.syncSidebarDock(next.sidebar);
+        }
         if (next.agentSkill === previous.agentSkill) {
             return;
         }
-        if (next.agentSkill) {
-            await installAgentSkill(this.name);
-        } else {
-            await removeAgentSkill(this.name);
-        }
+        await this.syncAgentSkill(next.agentSkill);
     }
 
     /**

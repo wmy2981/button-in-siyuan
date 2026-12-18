@@ -14,7 +14,8 @@
 // 按钮块与管理窗口的预览共用这一套：管理窗口不在 .protyle-wysiwyg 里，只按块上下文限定会让预览
 // 退回原生蓝，与文档里的按钮颜色对不上。类名是插件自己加的，放宽作用域不会波及别的按钮。
 .protyle-wysiwyg [data-type="NodeCustomBlock"][data-info^="button-in-siyuan"] .b3-button.bis-button-color,
-.bis-manager .b3-button.bis-button-color {
+.bis-manager .b3-button.bis-button-color,
+.bis-sidebar .b3-button.bis-button-color {
     color: var(--bis-button-color);
     box-shadow: inset 0 0 0 .6px var(--bis-button-color);
 
@@ -234,25 +235,31 @@
     align-self: stretch;
 }
 
-// 编辑窗口里的按钮：鼠标点过之后焦点还留在按钮上，而宿主的 `.b3-button--*` 把 `:hover` 与 `:focus`
+// 编辑窗口与侧边栏里的按钮：鼠标点过之后焦点还留在按钮上，而宿主的 `.b3-button--*` 把 `:hover` 与 `:focus`
 // 写成同一套样式，按钮看起来就一直在悬停。这里只保留键盘聚焦（`:focus-visible`）的反馈，鼠标点击后的
-// 焦点回到静止外观；描边颜色用 `currentColor`，与思源自己的 outline / remove 完全一致。
-.bis-editor-dialog .b3-button--outline:focus:not(:focus-visible),
-.bis-editor-dialog .b3-button--remove:focus:not(:focus-visible) {
+// 焦点在离开按钮后回到静止外观；排除 `:hover` 与 `:active`，避免焦点残留反而把悬停与按下样式盖掉。
+// 描边颜色用 `currentColor`，与思源自己的 outline / remove 完全一致。
+.bis-editor-dialog .b3-button--outline:focus:not(:focus-visible):not(:hover):not(:active),
+.bis-editor-dialog .b3-button--remove:focus:not(:focus-visible):not(:hover):not(:active),
+.bis-sidebar .b3-button--outline:focus:not(:focus-visible):not(:hover):not(:active),
+.bis-sidebar .b3-button--remove:focus:not(:focus-visible):not(:hover):not(:active) {
     background-color: transparent;
     box-shadow: inset 0 0 0 .6px currentColor;
 }
 
-.bis-editor-dialog .b3-button--text:focus:not(:focus-visible),
-.bis-editor-dialog .b3-button--cancel:focus:not(:focus-visible) {
+.bis-editor-dialog .b3-button--text:focus:not(:focus-visible):not(:hover):not(:active),
+.bis-editor-dialog .b3-button--cancel:focus:not(:focus-visible):not(:hover):not(:active),
+.bis-sidebar .b3-button--text:focus:not(:focus-visible):not(:hover):not(:active),
+.bis-sidebar .b3-button--cancel:focus:not(:focus-visible):not(:hover):not(:active) {
     background-color: transparent;
     box-shadow: none;
 }
 
 // 悬停提示（`.b3-tooltips` 的 `::after`）在 `:hover` 与 `:focus-within` 时出现，鼠标点完焦点还留在
-// 按钮上，提示就一直挂着（例如删除按钮上方的「删除快捷操作」）。同样只让键盘聚焦时显示。
-// 插件只有编辑窗口用 `b3-tooltips`，所以按这个窗口限定就够。
-.bis-editor-dialog .b3-tooltips:focus-within:not(:focus-visible)::after {
+// 按钮上，提示就一直挂着（例如删除按钮上方的「删除快捷操作」、侧边栏顶栏的「显示全部分组」）。
+// 仅保留键盘聚焦（`:focus-visible`）时的常驻显示，并排除 `:hover` 以免鼠标再次移入时无法弹出。
+.bis-editor-dialog .b3-tooltips:focus-within:not(:focus-visible):not(:hover)::after,
+.bis-sidebar .b3-tooltips:focus-within:not(:focus-visible):not(:hover)::after {
     display: none;
 }
 
@@ -510,4 +517,451 @@
 // 还没选命令时用次要文字色，与输入框的占位符同一个观感
 .b3-select.bis-command-button--empty {
     color: var(--b3-theme-on-surface);
+}
+
+// 分组编辑弹窗里的文档目标行（src/ui/dialogs/groupDialog.ts）
+.bis-group-doc-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+
+    > .fn__flex-1 {
+        min-width: 0;
+    }
+}
+
+// 侧边栏分组按钮面板（src/ui/managers/sidebar.ts，issue #52）
+.bis-sidebar {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+
+    // 移动端禁用系统拖拽与长按呼出菜单，避免与长按打开操作抽屉冲突；底部预留安全区
+    &--mobile {
+        .bis-sidebar__body {
+            padding-bottom: calc(12px + var(--mobile-bottom-bar-safe-area, env(safe-area-inset-bottom)));
+        }
+
+        .bis-sidebar__button,
+        .bis-sidebar__group-header {
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-touch-callout: none;
+            -webkit-user-drag: none;
+        }
+    }
+
+    &__search-bar {
+        flex-shrink: 0;
+        padding: 4px 8px 6px;
+    }
+
+    &__search {
+        position: relative;
+        overflow: visible;
+        border-radius: var(--b3-border-radius);
+        outline: 0 !important;
+        box-shadow: none !important;
+
+        .b3-form__icon-icon {
+            position: absolute;
+            left: 9px;
+            top: 50%;
+            width: 16px;
+            height: 16px;
+            transform: translateY(-50%);
+            pointer-events: none;
+            z-index: 1;
+        }
+
+        // 用随圆角渲染的 box-shadow 替代 outline，并屏蔽宿主与主题在聚焦时叠加的直角 outline
+        input.b3-text-field {
+            padding-left: 34px !important;
+            padding-right: 28px !important;
+            border: 0 !important;
+            border-radius: var(--b3-border-radius);
+            outline: 0 !important;
+            outline-offset: 0 !important;
+            appearance: none;
+            -webkit-appearance: none;
+            box-shadow: inset 0 0 0 1px var(--b3-border-color);
+
+            &:hover:not(:focus):not(:disabled) {
+                box-shadow: inset 0 0 0 1px var(--b3-border-color), 0 0 0 .6px var(--b3-border-color);
+            }
+
+            &:focus,
+            &:focus-visible {
+                outline: 0 !important;
+                box-shadow: inset 0 0 0 1px var(--b3-theme-primary-light), 0 0 0 .6px var(--b3-theme-primary-lighter) !important;
+            }
+        }
+    }
+
+    &__search-clear {
+        position: absolute;
+        top: 50%;
+        right: 4px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 22px;
+        height: 22px;
+        padding: 0;
+        border: 0;
+        border-radius: var(--b3-border-radius);
+        background-color: transparent;
+        color: var(--b3-theme-on-surface);
+        cursor: pointer;
+        opacity: 0;
+        transform: translateY(-50%) scale(.8);
+        pointer-events: none;
+        transition: opacity .15s cubic-bezier(0, 0, .2, 1),
+            transform .15s cubic-bezier(0, 0, .2, 1),
+            background-color .15s ease,
+            color .15s ease;
+
+        &--visible {
+            opacity: 1;
+            transform: translateY(-50%) scale(1);
+            pointer-events: auto;
+        }
+
+        svg {
+            width: 12px;
+            height: 12px;
+        }
+
+        &:hover {
+            background-color: var(--b3-list-hover);
+        }
+
+        &:active {
+            transform: translateY(-50%) scale(.92);
+        }
+    }
+
+    &__body {
+        min-height: 0;
+        overflow-x: hidden;
+        overflow-y: auto;
+        padding: 2px 8px 12px;
+    }
+
+    &__group {
+        --bis-group-opacity: 1;
+        margin-bottom: 10px;
+        border-radius: var(--b3-border-radius);
+        border: 1px solid transparent;
+        opacity: var(--bis-group-opacity);
+        transition: border-color .16s ease,
+            background-color .16s ease,
+            box-shadow .16s ease,
+            opacity .18s cubic-bezier(0, 0, .2, 1),
+            transform .15s cubic-bezier(0, 0, .2, 1);
+
+        &--enter {
+            animation: bis-sidebar-fade-in .18s cubic-bezier(0, 0, .2, 1) both;
+        }
+
+        &--unmatched {
+            --bis-group-opacity: .68;
+        }
+
+        &--invalid {
+            --bis-group-opacity: .78;
+            border-style: dashed;
+            border-color: var(--b3-theme-error);
+        }
+
+        &--dragging {
+            opacity: .4;
+            transform: scale(.98);
+        }
+
+        &--drop-target {
+            background-color: var(--b3-theme-primary-lightest);
+            border-color: var(--b3-theme-primary);
+        }
+
+        &--drop-before {
+            box-shadow: inset 0 2px 0 0 var(--b3-theme-primary);
+        }
+
+        &--drop-after {
+            box-shadow: inset 0 -2px 0 0 var(--b3-theme-primary);
+        }
+
+        &--collapsed {
+            > .bis-sidebar__collapse {
+                grid-template-rows: 0fr;
+                opacity: 0;
+                pointer-events: none;
+            }
+        }
+    }
+
+    &__group-header {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        min-height: 28px;
+        padding: 2px 4px;
+        border-radius: var(--b3-border-radius);
+        cursor: pointer;
+        user-select: none;
+        transition: background-color .15s ease;
+
+        &:hover {
+            background-color: var(--b3-list-hover);
+        }
+
+        &:active {
+            background-color: var(--b3-list-icon-hover, var(--b3-list-hover));
+        }
+    }
+
+    &__arrow {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 16px;
+        height: 16px;
+        flex-shrink: 0;
+        color: var(--b3-theme-on-surface);
+        transition: transform .18s cubic-bezier(0, 0, .2, 1), color .15s ease;
+
+        svg {
+            width: 10px;
+            height: 10px;
+        }
+
+        &--open {
+            transform: rotate(90deg);
+        }
+    }
+
+    &__group-name {
+        font-weight: 500;
+        font-size: var(--b3-font-size);
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    &__scope-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+        max-width: 48%;
+        padding: 0 5px;
+        border-radius: var(--b3-border-radius);
+        background-color: var(--b3-theme-surface);
+        color: var(--b3-theme-on-surface);
+        flex-shrink: 1;
+        min-width: 0;
+        transition: background-color .15s ease, color .15s ease;
+
+        svg {
+            width: 11px;
+            height: 11px;
+            flex-shrink: 0;
+        }
+
+        &--invalid {
+            color: var(--b3-theme-error);
+        }
+    }
+
+    &__scope-text {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    &__more {
+        flex-shrink: 0;
+        border: 0;
+        background-color: transparent;
+        cursor: pointer;
+        opacity: .72;
+        transition: opacity .15s ease, background-color .15s ease, transform .1s ease;
+
+        &:hover,
+        &:focus-visible {
+            opacity: 1;
+        }
+
+        &:active {
+            transform: scale(.92);
+        }
+    }
+
+    // 使用 CSS Grid 0fr/1fr 实现无需测量高度的折叠与展开过渡
+    &__collapse {
+        display: grid;
+        grid-template-rows: 1fr;
+        opacity: 1;
+        transition: grid-template-rows .2s cubic-bezier(0, 0, .2, 1),
+            opacity .16s cubic-bezier(0, 0, .2, 1);
+    }
+
+    &__collapse-inner {
+        min-height: 0;
+        overflow: hidden;
+    }
+
+    &__buttons {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        padding: 6px 4px 4px;
+    }
+
+    &__group-empty {
+        width: 100%;
+        padding: 2px 4px;
+        line-height: 20px;
+        user-select: none;
+        pointer-events: none;
+        opacity: .72;
+    }
+
+    &__button {
+        display: inline-flex;
+        align-items: center;
+        flex: 0 1 auto;
+        width: auto;
+        min-width: 0;
+        max-width: 100%;
+        font-size: var(--b3-font-size);
+        transition: background-color .15s ease,
+            color .15s ease,
+            box-shadow .16s ease,
+            opacity .15s ease,
+            transform .12s cubic-bezier(0, 0, .2, 1);
+
+        svg {
+            flex-shrink: 0;
+        }
+
+        &:active:not(:disabled) {
+            transform: scale(.97);
+        }
+
+        &--enter {
+            animation: bis-sidebar-pop-in .16s cubic-bezier(0, 0, .2, 1) both;
+        }
+
+        &--dragging {
+            opacity: .4;
+            transform: scale(.96);
+        }
+
+        &--drop-before {
+            box-shadow: -3px 0 0 0 var(--b3-theme-primary), inset 0 0 0 .6px currentColor;
+        }
+
+        &--drop-after {
+            box-shadow: 3px 0 0 0 var(--b3-theme-primary), inset 0 0 0 .6px currentColor;
+        }
+    }
+
+    &__button-text {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    &__empty {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        padding: 32px 12px;
+        text-align: center;
+
+        &--enter {
+            animation: bis-sidebar-fade-in .18s cubic-bezier(0, 0, .2, 1) both;
+        }
+    }
+
+    &__empty-actions {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 8px;
+    }
+
+    &__empty-hint {
+        margin-top: 4px;
+    }
+}
+
+// 触摸输入下直接显示桌面布局的侧栏顶栏按钮，对齐思源原生 `.body--touch-input .sy__file`
+.body--touch-input .bis-sidebar.file-tree {
+    .block__icons .block__icon {
+        display: flex;
+        opacity: 1;
+        transition: none;
+    }
+
+    .block__icons .fn__space {
+        display: block;
+        transition: none;
+    }
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .bis-sidebar__more {
+        opacity: .42;
+    }
+
+    .bis-sidebar__group-header:hover .bis-sidebar__more,
+    .bis-sidebar__group-header:focus-within .bis-sidebar__more {
+        opacity: .85;
+    }
+
+    .bis-sidebar__group-header .bis-sidebar__more:hover,
+    .bis-sidebar__group-header .bis-sidebar__more:focus-visible {
+        opacity: 1;
+    }
+}
+
+@keyframes bis-sidebar-fade-in {
+    from {
+        opacity: 0;
+        transform: translateY(4px);
+    }
+
+    to {
+        opacity: var(--bis-group-opacity, 1);
+        transform: translateY(0);
+    }
+}
+
+@keyframes bis-sidebar-pop-in {
+    from {
+        opacity: 0;
+        transform: scale(.96);
+    }
+
+    to {
+        opacity: 1;
+        transform: scale(1);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .bis-sidebar,
+    .bis-sidebar * {
+        animation-duration: .01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: .01ms !important;
+    }
 }

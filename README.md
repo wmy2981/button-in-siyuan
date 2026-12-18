@@ -15,9 +15,13 @@ Insert native SiYuan buttons into documents, with text, a built-in icon and a li
   set plus icons from icon packages and plugins.
 * The button colour is optional: the frame, the text and the icon share one colour taken from
   SiYuan's built-in palette; the default stays SiYuan's native blue.
-* A button action is optional and is one of: open a link, run JavaScript, run a JavaScript file, run a SiYuan command, or hand an agent prompt to the AI
+* A button action is optional and is one of: open a link, run JavaScript, run a JavaScript file, run a SiYuan command, hand an agent prompt to the AI, or forward execution to another button via "Button link".
 * Top bar quick actions: clicking opens the quick action menu, each action is one JSON file and behaves
   like a button block.
+* Sidebar grouped button panel (on by default in plugin settings): supported on both desktop and mobile,
+  with collapsible groups scoped to global, a notebook, a document or a document and its subdocuments,
+  plus a pinned "Current note" group. Stored separately under `sidebar/` (`groups.json` for groups and
+  `buttons/*.json` for individual buttons), independent of top bar quick actions.
 
 ## Install
 
@@ -45,7 +49,7 @@ The desktop top bar has a lightning icon; on mobile the same entry sits in the t
 
 Mobile has one extra switch, "Mobile safe mode", off by default and stored on this device only (it never follows SiYuan sync). When it is on, opening the editor from a manager, or the JavaScript file page from the editor, hides the full-screen window below first — on some devices two stacked full-screen windows freeze SiYuan and reload its frontend, and the switch works around that. With it off, nothing changes.
 
-Uninstalling the plugin deletes only its settings file (`data/storage/petal/button-in-siyuan/settings`): scripts under `scripts/`, script data under `storage/` and top bar actions under `topbar/` are kept, and a reinstall starts from the default settings. If the plugin is disabled before uninstalling, there is no instance to run the cleanup, so the settings file stays.
+Uninstalling the plugin deletes only its settings file (`data/storage/petal/button-in-siyuan/settings`): scripts under `scripts/`, script data under `storage/`, top bar actions under `topbar/` and sidebar config under `sidebar/` are kept, and a reinstall starts from the default settings. If the plugin is disabled before uninstalling, there is no instance to run the cleanup, so the settings file stays.
 
 ## Link addresses
 
@@ -67,6 +71,15 @@ button only shows a toast.
 
 Command panel entries that need an editor context (insert heading, table, fold…) are not listed: they need a
 concrete selection to act on.
+
+## Button links
+
+A "Button link" action forwards a click to another existing button's action. Document button blocks, top bar quick actions and sidebar buttons can link to one another in any direction. The source button keeps its own text, icon and colour; only the target's action is read and executed on click.
+
+* For a document button block, enter its block ID (pasting `siyuan://blocks/<block ID>` extracts the ID automatically). Saving does not require the target block to exist yet, and an asynchronous status line previews the target below the input.
+* For top bar quick actions and sidebar buttons, pick a target from the dropdown (sidebar targets are grouped and include all groups). Execution ignores sidebar group scope and the sidebar visibility toggle.
+* Only a single hop is allowed: linking to itself or to another button link is rejected. Missing, invalid or action-less targets show a message on click.
+* When the target runs JavaScript, `blockID` and `protyle` remain those of the clicked source button.
 
 ## Agent prompts
 

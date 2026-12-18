@@ -56,10 +56,18 @@ const commits = git("log", "--no-merges", "--format=%H%x1f%s%x1f%b%x1e", range)
     });
 
 const sections = new Map();
+// rebase 或 cherry-pick 合并后同一提交可能以不同 SHA 出现多次，
+// git log 默认按时间倒序，按提交标题去重并保留最新一条
+const seenSubjects = new Set();
 for (const {sha, subject, body} of commits) {
     if (IGNORED_SUBJECTS.some((pattern) => pattern.test(subject))) {
         continue;
     }
+    const key = subject.trim();
+    if (seenSubjects.has(key)) {
+        continue;
+    }
+    seenSubjects.add(key);
     // type(scope)!: description，不符合约定的提交原样归入 Other Changes
     const conventional = /^([a-z]+)(?:\(([^)]*)\))?!?:\s*(.+)$/.exec(subject);
     const type = conventional ? conventional[1] : "";

@@ -17,13 +17,13 @@ src/
 ├── types/              *.md、*.scss 的模块声明
 ├── core/               运行上下文与通用设施：context、logger、settings、pluginPaths、electron、siyuanRef
 ├── button/             按钮块本体：解析与渲染（buttonBlock）、自绘图形（buttonIcon）
-├── action/             按钮点下去做什么：链接解析与打开（openLink、assetOpen、assetReference）、命令（commands）
+├── action/             按钮点下去做什么：链接解析与打开（openLink、assetOpen、assetReference）、命令（commands）、按钮块链接（buttonLink）
 ├── agent/              智能体相关：提示词填入（agentPrompt）、技能目录写入（agentSkill）
 ├── script/             JavaScript 操作：执行、文件读写、文件信息、元数据、输出、存储、注入作用域、内置文档
 ├── editor/             CodeMirror 编辑器（codeEditor）与宿主 highlight.js 桥接（codeHighlight）
 ├── ui/                 窗口外壳与移动端行为：dialog、bottomSheet、mobileSwipe、safeMode、confirmDanger、discardChanges
-│   ├── dialogs/        具体窗口：编辑按钮块、脚本文件编辑、命令选择、图标选择
-│   └── managers/       两个管理窗口：按钮块管理（buttonManager）、顶栏快捷操作（topBar）
+│   ├── dialogs/        具体窗口：编辑按钮块、分组编辑、脚本文件编辑、命令选择、图标选择
+│   └── managers/       管理窗口与侧边栏：按钮块管理（buttonManager）、顶栏快捷操作（topBar）、侧边栏面板（sidebar / sidebarStore）
 ```
 
 约定：
@@ -48,7 +48,7 @@ src/
   `scripts/check-i18n.mjs` 要求两份同键、非空。
 * **文案风格**：客观、技术化、尽量短。目录、字段名、限制条件直接写出来，不要「点一下」「一直以来」这类
   口语与冗余说明；同类失败提示统一写成「…失败，详见控制台」，不重复解释调试模式（那条规则只在设置项里写一次）。
-* **Agent 文档不写界面**：`docs/skill.md` 与它的两份参考（`javascript.md`、`icons.md`）会被打包成技能交给 Agent，
+* **Agent 文档不写界面**：`docs/skill.md`、`docs/javascript.md` 以及运行时生成的 `references/icons.md` 会被打包成技能交给 Agent，
   而 Agent 只能通过工具调用（`block` / `sql` / `file` / `http_request`）操作，所以这三份里不写菜单、对话框、设置项、
   编辑器面板、CSS 类名这类只有人能操作或看到的东西，只写数据结构、工具调用、接口语义与限制。`docs/javascript.zh-CN.md`
   是给用户看的（编辑器里的「查看 JavaScript 文档」），可以写界面路径，两份文案因此允许有这一处差异。
@@ -63,6 +63,7 @@ src/
   思源修好 issue 20866 后，`.keyboard__slash-text` 里的 `.b3-list-item__first` 自带 flex 行，插件不再自己补。
 * **编辑入口**：三条入口（块菜单、按钮右键、按钮长按）都走 `context.openEditor(...)`，由插件入口注入，
   免得渲染器与对话框模块互相引用成环。
+* **按钮块链接操作**（issue #54，`src/action/buttonLink.ts`）：扁平结构 `{type: "buttonLink", targetType: "block" | "topbar" | "sidebar", target}`，`block` 存块 ID，`topbar` 与 `sidebar` 统一存单层 `.json` 文件名（`isSafeJsonFileName` 放在 `src/core/pluginPaths.ts`，与 `TOPBAR_DIR` 一并复用，避免 `action/`、`editDialog` 与 `topBar` 形成循环依赖）。仅转发操作、不继承外观；仅允许单层链接，禁止指向自身或另一个 `buttonLink`。文档块优先读当前已渲染 DOM（排除嵌入块 `NodeBlockQueryEmbed`），未命中再查 SQL；顶栏与侧边栏直读对应 JSON 文件，不受侧边栏分组作用域和开关限制。脚本执行沿用被点击源按钮的 `blockID`、`blockElement` 与 `event`。编辑窗口里顶栏/侧边栏选中值由内存变量持有，保证异步下拉加载完成前 `currentConfig()` 与打开快照一致，不误触发「放弃修改」；已丢失或已改为链接类型的旧目标保留「已丢失」占位项。
 * **命令操作**（issue #38，`src/action/commands.ts`）：按钮存命令 id（不是名字），点击时执行。宿主没有给插件
   「列出并执行任意命令」的接口，所以只用两处公开能力：内置命令的清单就是 `window.siyuan.config.keymap.general`
   的键（命令面板的 core 清单正好是它减去 `openContextMenu` / `commandPanel` / `agentChat` / `agentSend`
@@ -277,8 +278,13 @@ src/
   正文再收集，块属性已经丢掉，所以 `.zip` 里也没有 `data/assets/` 的脚本（README 的「限制」写明了）；
   `.sy.zip` 按思源自身的设计不带资源。
 * **Agent 技能**：技能是**一个目录**，由 `src/agent/agentSkill.ts` 写成
-  `data/storage/ai/agent/skills/button-block/`：正文来自 `docs/skill.md`，两份参考文档来自
-  `docs/javascript.md` 与 `docs/icons.md`。正文走内核的 `/api/ai/agent/saveSkill`（它只肯写 `SKILL.md`，
+  `data/storage/ai/agent/skills/button-block/`：正文来自 `docs/skill.md`，`references/javascript.md` 来自
+  `docs/javascript.md`，`references/icons.md` 不再写死在仓库里，而是在写入或打包下载技能时按当前界面已加载的
+  `<symbol id="icon…">`（内置图标集、第三方图标包与插件注册图标，复用 `collectIconNames()`）动态生成（issue #53），
+  内置的「按用途速查」表也会按当前可用集合过滤。冷启动时 `plugin.onload` 早于宿主的 `loadAssets`，因此在
+  `iconDefaultScript`（使用第三方图标包时还需 `iconScript`）就绪前，`src/index.ts` 会在后台观察 `document.head`
+  等待脚本加载完成后再写入技能（不阻塞设置面板注册与侧边栏挂载，卸载或关闭开关时取消，超时后仍按已加载图标写入）。
+  正文走内核的 `/api/ai/agent/saveSkill`（它只肯写 `SKILL.md`，
   会顺手建好技能目录），附件走 `/api/file/putFile`（自动建出 `references/`，对已存在的文件是无条件覆盖），
   写入与打包下载共用 `buildSkill()` 一处渲染。写正文时还会在 frontmatter 里补 `metadata.skill_version`，
   版本现读安装目录的 `plugin.json`（思源只从 frontmatter 取 `name` / `description`，多这一段不影响索引）。
@@ -288,8 +294,8 @@ src/
   正文再删一次。AI 功能被关掉时接口直接失败，只记日志、不弹提示。设置面板里的「下载技能」先用
   `/api/archive/zip` 压成 `button-block.zip`，再交给宿主的 `saveExportFile`；而它只肯复制
   `<工作空间>/temp/export/` 下的文件，所以三个文件与压缩包都先写进那个目录，保存对话框里的默认文件名就是
-  压缩包名；内容取包内自带的那份，技能开关关着也能导出。
-* **内置文档**：`docs/*.md` 由 `vite.config.mts` 里的 `markdown-as-source` 内嵌进 index.js，入口用 Lute 的富文本预览渲染器
+  压缩包名；正文与 `javascript.md` 取包内自带的那份，`icons.md` 同样按当前界面可用图标现生成，技能开关关着也能导出。
+* **内置文档**：`docs/*.md` 由 `vite.config.ts` 里的 `markdown-as-source` 内嵌进 index.js，入口用 Lute 的富文本预览渲染器
   转成 HTML，按界面语言选文档；`scriptDocs.ts` 按预览输出的
   `<pre class="code-block" data-language="javascript">` 结构给每个示例套一层并加「载入 / 复制」按钮。正文
   里的 `{{siyuan-ref}}`（常量在 `src/core/siyuanRef.ts`）是官方 API 文档链接的版本占位符：渲染文档与写技能时
@@ -302,10 +308,23 @@ src/
   输出，所以日志文案不必自己判断开关；关着时思源控制台里只该有脚本自己的 console 输出（由 `scriptRunner.ts`
   转交，不经过这里）。开关由 `settings.ts` 在读到设置时（`setDebugEnabled`）、以及插件入口在保存设置后应用，
   **设置读出来之前的调用会被丢掉**，所以「插件已加载」这类启动信息放在 `initSettings()` 里打。
+* **侧边栏分组按钮面板**（issue #52，`src/ui/managers/sidebar.ts` / `sidebarStore.ts` / `src/ui/dialogs/groupDialog.ts`）：
+  设置项 `sidebar` 默认开启；开启时经 `addDock` 注册到 `RightTop`（移动端由宿主映射到右侧抽屉），关闭时 `removeDock`
+  且不删数据。数据存放在 `data/storage/petal/button-in-siyuan/sidebar/`（与 `topbar/` 完全隔离，随工作空间同步），
+  按职责拆分为分组元信息 `groups.json` 与独立按钮文件 `buttons/<name>.json`（每个按钮自带 `groupId` 与可选 `order`）：
+  保存时按快照增量写入（仅改写真正变化的文件、先写后删）；损坏或不可读的按钮文件跳过且永不自动删除/覆盖，
+  `groups.json` 损坏时拒绝覆写并把有效按钮暂放「未分组」（保留磁盘原 `groupId` 直到用户主动改归属）。
+  各区域折叠状态只存本机 `localStorage`（`button-in-siyuan/sidebar-collapsed`）。
+  入口覆写了 `onDataChanged`，同步或 Agent 写入 `sidebar/` 下文件时刷新设置与面板而不触发整插件重载
+  （控制器在 `reloadConfig` 前等待写入队列并合并连续事件，按目录快照签名跳过自身写入）。
+  「当前笔记」动态分组固定置顶，合并 SQL、活跃编辑器 DOM（排除嵌入块 `NodeBlockQueryEmbed`）与
+  `/api/block/getDocBlocksOrders` 保持正文顺序，并复用 `openLink("siyuan://blocks/<id>")` 定位。
+  普通分组支持 `global` / `notebook` / `document` / `documentTree` 四种作用域（子文档按 `protyle.path` 祖先段判断，
+  不额外发查询）。
 * **生命周期**：`onload` 注册块图标菜单、斜杠菜单项与设置面板，`onunload` 配对注销并删掉写给 Agent 的
   技能（禁用、重载、卸载都会跑到）。异步的设置与技能放到 `initSettings()` 里后跑，免得拖慢文档渲染；写盘
   只有插件设置（`data/storage/petal/button-in-siyuan/settings`）与技能目录两处。`uninstall` 只在从工作
-  空间移除插件时运行，只删 `settings`（issue #26）：`scripts/`、`storage/` 与 `topbar/` 都是用户内容，
+  空间移除插件时运行，只删 `settings`（issue #26）：`scripts/`、`storage/`、`topbar/` 与 `sidebar/` 都是用户内容，
   保留。清理走 `plugin.removeData`：它带发起窗口的 app id，裸调 `/api/file/removeFile` 会让本窗口收到
   storage 变更、在卸载过程中重载插件。先禁用再卸载时没有实例，宿主不调用任何钩子，设置会留下。
 * **设置**：字段都要过 `mergeSettings`（缺字段 / 非法值回落默认），`saveSettings` 写完读回校验（宿主的
@@ -327,8 +346,8 @@ src/
 
 ## 构建产物与发布
 
-* 构建用 Vite，配置在 `vite.config.mts`：`pnpm run dev` 是 watch 构建，写仓库根的 `index.js` / `index.css` /
-  `i18n/`；`pnpm run build` 写 `dist/`，再由 `scripts/pack.mjs` 压成 `package.zip`（zip 内是扁平布局，
+* 构建用 Vite，配置在 `vite.config.ts`：`pnpm run dev` 是 watch 构建，写仓库根的 `index.js` / `index.css` /
+  `i18n/`；`pnpm run build` 写 `dist/`，并内置 `fflate` 压成 `package.zip`（zip 内是扁平布局，
   manifest、`index.js` 都在根）。`siyuan` 恒为 external、输出恒为 CommonJS。
 * 集市图片的图源是手绘的 `assets/icon.svg` 与 `assets/preview.html`，改完必须重跑渲染脚本：`icon.png` 由
   `render-icon.mjs` 栅格化；`preview.html` 的编辑器部分由 `snapshot-editor.mjs` 真挂载一次 CodeMirror 抓回

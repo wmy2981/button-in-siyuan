@@ -35,6 +35,8 @@ export interface ISettings {
     codeLigatures: TCodeMode;
     /** 是否把「操作按钮块」的技能写给 Agent（见 agentSkill.ts），默认开。 */
     agentSkill: boolean;
+    /** 是否启用侧边栏分组按钮面板（见 src/ui/managers/sidebar.ts），默认开。 */
+    sidebar: boolean;
 }
 
 export const DEFAULT_SETTINGS: ISettings = {
@@ -43,6 +45,7 @@ export const DEFAULT_SETTINGS: ISettings = {
     codeWrap: "auto",
     codeLigatures: "auto",
     agentSkill: true,
+    sidebar: true,
 };
 
 /** 三态设置落到具体开关上：`auto` 用思源那份设置（取不到时按关），其余两个值强制开关。 */
@@ -74,6 +77,7 @@ export const mergeSettings = (saved: unknown): ISettings => {
             ? source.codeLigatures as TCodeMode
             : DEFAULT_SETTINGS.codeLigatures,
         agentSkill: typeof source.agentSkill === "boolean" ? source.agentSkill : DEFAULT_SETTINGS.agentSkill,
+        sidebar: typeof source.sidebar === "boolean" ? source.sidebar : DEFAULT_SETTINGS.sidebar,
     };
 };
 
@@ -107,7 +111,7 @@ export const saveSettings = async (plugin: Plugin, settings: ISettings) => {
 };
 
 /**
- * 卸载时只删设置文件（issue #26）：`scripts/`、`storage/` 与 `topbar/` 都是用户内容，一律保留。
+ * 卸载时只删设置文件（issue #26）：`scripts/`、`storage/`、`topbar/` 与 `sidebar/` 都是用户内容，一律保留。
  *
  * 走宿主的 `removeData` 而不是自己调 `/api/file/removeFile`：它会带上发起窗口的 app id，内核据此
  * 把 storage 变更推给别的窗口、排除自己（`kernel/model/push_reload.go`）；裸调会让本窗口也收到

@@ -608,4 +608,45 @@ describe("openButtonBlockEditor", () => {
         const {field} = open({deletable: false});
         expect(field("delete").classList.contains("fn__none")).toBe(true);
     });
+
+    it("normalizes pasted siyuan://blocks/ URI and rejects self-linking for buttonLink", async () => {
+        fetchSyncPost.mockResolvedValue({code: 0, data: []});
+        const {field} = open({blockID: "self-id"});
+        const action = field("action") as HTMLSelectElement;
+        action.value = "buttonLink";
+        action.dispatchEvent(new Event("change"));
+
+        const blockInput = field("button-link-block") as HTMLInputElement;
+        blockInput.value = "siyuan://blocks/self-id";
+        blockInput.dispatchEvent(new Event("input"));
+        field("save").click();
+        await vi.waitFor(() => expect(showMessage).toHaveBeenCalledWith("buttonLinkSelf"));
+        expect(mocks.updateButtonContentAsync).not.toHaveBeenCalled();
+
+        blockInput.value = "siyuan://blocks/target-id?focus=1";
+        blockInput.dispatchEvent(new Event("input"));
+        field("save").click();
+        await vi.waitFor(() => expect(mocks.updateButtonContentAsync).toHaveBeenCalledWith(
+            "self-id",
+            expect.objectContaining({action: {type: "buttonLink", targetType: "block", target: "target-id"}}),
+        ));
+    });
+
+    it("keeps a missing topbar link target without triggering discard confirmation on close", async () => {
+        fetchSyncPost.mockResolvedValue({code: 0, data: []});
+        const {dialog, field} = open({
+            blockID: "",
+            selfRef: {targetType: "topbar", target: "me.json"},
+            config: makeConfig({action: {type: "buttonLink", targetType: "topbar", target: "gone.json"}}),
+        });
+        await vi.waitFor(() => {
+            const select = field("button-link-select") as HTMLSelectElement;
+            expect(select.value).toBe("gone.json");
+            expect(select.options[select.selectedIndex]?.textContent).toContain("buttonLinkMissingTag");
+        });
+        // 未做任何修改直接关闭，不应弹出「放弃修改」确认框
+        field("cancel").click();
+        expect(Dialog.instances.length).toBe(1);
+        expect(document.body.contains(dialog.element)).toBe(false);
+    });
 });

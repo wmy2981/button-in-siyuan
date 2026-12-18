@@ -25,7 +25,7 @@ by naming the skill and the path inside it:
 | Resource | What it holds |
 | --- | --- |
 | `references/javascript.md` | The script action: which SiYuan APIs a script may call, what `return`, `console` and `showMessage` each do, where the official endpoint reference lives, runnable examples. **Read it before writing any script.** |
-| `references/icons.md` | Every built-in SiYuan icon id plus a "pick by intent" table. **Read it before setting `icon`** so you never invent an id. |
+| `references/icons.md` | Every icon id currently loaded in this SiYuan instance (built-in set, active icon pack and plugin icons), plus a filtered "pick by intent" table. Generated at runtime when the skill is written or exported. **Read it before setting `icon`** so you never invent an id. |
 
 ```
 skill action=load name=button-block/references/javascript.md
@@ -51,7 +51,7 @@ the block type, with a **single-line JSON payload** as its body (in the database
 | Field | Meaning |
 | --- | --- |
 | `text` | Button label. Empty falls back to the plugin's default label. |
-| `icon` | One exact id from `references/icons.md` (or one the active icon pack provides), for example `iconCirclePlay`. Empty string = no icon. An unknown id is silently dropped. |
+| `icon` | One exact id from `references/icons.md`, for example `iconCirclePlay`. Empty string = no icon. An unknown id is silently dropped. |
 | `color` | Optional. Index 1–12 of SiYuan's built-in text colours (`--b3-font-colorN`). Omit it for the theme's primary colour; index 6 equals that colour, so it is indistinguishable from omitting it. |
 | `action` | Optional. Exactly one of the forms below; omit it for a button that does nothing. |
 
@@ -64,6 +64,7 @@ the block type, with a **single-line JSON payload** as its body (in the database
 | `{"type":"file","file":"https://example.com/x.js"}` | Downloads and runs that URL on every click. Prefer a local file: the remote content can change unnoticed, and the script can read and write the user's notes. |
 | `{"type":"command","command":"globalSearch"}` | Runs a SiYuan command: either a core one (its id is the name under `keymap.general` in `conf.json`, for example `globalSearch`, `dailyNote`, `config`) or one another plugin registered (`plugin/<plugin name>/<langKey>`, the id SiYuan's command panel uses). `config.command` is the id, never the label. When the command is gone (its plugin was disabled) or cannot run in the current environment, the click only shows a toast — nothing else happens. |
 | `{"type":"prompt","prompt":"…","newChat":true,"autoSend":true}` | Hands the Markdown in `prompt` to SiYuan's AI agent chat, formatting kept as it is. `newChat` is optional and off unless it is `true`: then a new conversation is started before the prompt goes in. `autoSend` is optional and off unless it is `true`: then the prompt is sent right away. Use it for a button that gives the agent one fixed instruction. |
+| `{"type":"buttonLink","targetType":"block"\|"topbar"\|"sidebar","target":"…"}` | Forwards execution to another button's `action` (document button block, top bar quick action, or sidebar button). Appearance (`text`, `icon`, `color`) stays on the source button. For `"block"`, `target` is the block ID; for `"topbar"` and `"sidebar"`, `target` is the single-level `.json` file name under `topbar/` or `sidebar/buttons/`. Only a single hop is allowed: pointing to itself or another `buttonLink` fails without executing. Script targets run with the clicked source button's `blockID` and `protyle` context, and sidebar targets ignore group `scope`. |
 
 Write the payload as one line of JSON. The only hard rule is that no line of the block content may be exactly
 `;;;`. Content that is not valid JSON, or that carries none of the fields above, is *not* a button block, so
@@ -166,6 +167,88 @@ on the first write. Deleting the file removes the action. A quick action has no 
 script `blockID` is an empty string and `protyle` is `undefined`; use a script file or a link when you need the
 current document.
 
+## Sidebar grouped buttons
+
+The sidebar panel stores its groups and custom buttons separately from `topbar/` under a synced workspace
+directory, split so that editing or breaking one button cannot affect other buttons or groups:
+
+```
+data/storage/petal/button-in-siyuan/sidebar/groups.json
+data/storage/petal/button-in-siyuan/sidebar/buttons/<name>.json
+```
+
+Use the `file` tool or `/api/file/putFile` (and `/api/file/removeFile` to delete a button) with the full
+workspace paths above; parent directories are created on the first write. Writing or removing any file under
+`sidebar/` notifies the plugin to reload without a restart. Collapse state is stored per device and does not
+live in these files.
+
+### Group metadata (`sidebar/groups.json`)
+
+Read the existing file first (if present), apply changes, and write it back. Array order determines the display
+order of groups.
+
+```json
+{
+    "groups": [
+        {
+            "id": "20261218130000-abc1234",
+            "name": "Work",
+            "scope": {
+                "type": "notebook",
+                "notebookId": "20240101000000-box1234"
+            }
+        }
+    ]
+}
+```
+
+| Group field | Meaning |
+| --- | --- |
+| `id` | Stable unique string identifier (preserve existing IDs when editing; generate a new unique string such as a SiYuan node ID when adding). |
+| `name` | Required non-empty group name. Groups with an empty name are skipped. |
+| `scope` | Optional visibility rule; omitting it defaults to `{"type":"global"}`. |
+
+| `scope` | Meaning |
+| --- | --- |
+| `{"type":"global"}` | Active everywhere, including when no document is open. |
+| `{"type":"notebook","notebookId":"…"}` | Active only when the current document belongs to that notebook (resolve IDs via `/api/notebook/lsNotebooks`). |
+| `{"type":"document","documentId":"…"}` | Active only when that exact document is open (resolve IDs via `sql` or the `block` tool). |
+| `{"type":"documentTree","documentId":"…"}` | Active when that document or any of its descendant subdocuments is open. |
+
+If `groups.json` is malformed, the plugin leaves it untouched on disk (never overwrites it) and keeps all valid
+buttons reachable as ungrouped while preserving each button's original `groupId` until `groups.json` is fixed.
+
+### Button files (`sidebar/buttons/<name>.json`)
+
+Like `topbar/`, each custom sidebar button is one standalone `.json` file whose file name (without `.json`) is
+its stable identity. You may name a new file with a SiYuan node ID or any safe descriptive file name (no `/`,
+`\` or null bytes; must end in `.json`). Deleting the file removes the button.
+
+```json
+{
+    "groupId": "20261218130000-abc1234",
+    "order": 0,
+    "text": "Daily note",
+    "icon": "iconCalendar",
+    "color": 2,
+    "action": {"type": "command", "command": "dailyNote"}
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `groupId` | Optional. ID of the group in `groups.json` this button belongs to. Omit (or use `""`) for ungrouped. If it points to a missing group ID, the button is shown as ungrouped without erasing `groupId` from disk. |
+| `order` | Optional finite number controlling position within its group (or ungrouped), ascending. Buttons with `order` come before buttons without it; ties break by file name (`localeCompare`). |
+| `text` | Button label. Empty falls back to the plugin's default label. |
+| `icon` | Optional exact id from `references/icons.md`; omit or use `""` for no icon. |
+| `color` | Optional integer 1–12 (unlike `topbar/`, `color` is supported here). Omit for the theme's primary colour. |
+| `action` | Optional, the same forms as the block payload (`link`, `script`, `file`, `command`, `prompt`). |
+
+Write each button file as one indented JSON object. Empty files, invalid JSON, non-objects, or objects carrying
+none of `text` / `icon` / `color` / `action` are skipped and logged — the plugin never deletes or overwrites
+skipped files. Like `topbar/`, a custom sidebar button has no block context (`blockID` is `""` and `protyle` is
+`undefined` in an inline script).
+
 ## Reporting from a script
 
 A button is clicked again and again, so decide *per button* what the user should see each time. Three
@@ -212,7 +295,7 @@ mode, so a failure does not go unnoticed.
 
 - `get_kramdown` gives back the `;;;` fence, the payload line inside it parses with `JSON.parse`, and
   `action.type` is one of `link`, `script`, `file`, `command`, `prompt` (and, for `file`, the target really is readable).
-- Every `icon` id is listed in `references/icons.md` or comes from the active icon pack, and `color`, if present,
+- Every `icon` id is listed in `references/icons.md`, and `color`, if present,
   is an integer between 1 and 12.
 - For a script: you have decided what each click should show — the result window while working it out, a toast
   for a button that stays, your own window when the click needs input (see "Reporting from a script") — rather

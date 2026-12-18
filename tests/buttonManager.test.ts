@@ -78,6 +78,15 @@ describe("describeButtonAction", () => {
         expect(describeButtonAction(makeContext(), makeConfig({action: {type: "prompt", prompt: "  "}})))
             .toBe("actionPrompt");
     });
+
+    it("describes a buttonLink action with target type and target", () => {
+        expect(describeButtonAction(makeContext(), makeConfig({
+            action: {type: "buttonLink", targetType: "sidebar", target: "sync.json"},
+        }))).toBe("actionButtonLink: buttonLinkTypeSidebar · sync.json");
+        expect(describeButtonAction(makeContext(), makeConfig({
+            action: {type: "buttonLink", targetType: "block", target: ""},
+        }))).toBe("actionButtonLink: buttonLinkTypeBlock");
+    });
 });
 
 describe("openButtonBlockManager", () => {
@@ -317,5 +326,25 @@ describe("openButtonBlockManager", () => {
         openButtonBlockManager(makeContext());
         document.querySelector<HTMLElement>('[data-bis="close"]')?.click();
         expect(document.querySelector(".b3-dialog")).toBeNull();
+    });
+
+    it("filters and searches buttonLink rows by target", async () => {
+        fetchSyncPost.mockResolvedValue({
+            code: 0,
+            data: [
+                row({id: "a", content: configOf({text: "Alpha", action: {type: "link", link: "https://a"}})}),
+                row({id: "b", content: configOf({text: "Beta", action: {type: "buttonLink", targetType: "topbar", target: "sync-now.json"}})}),
+            ],
+        });
+        openButtonBlockManager(makeContext());
+        await waitForRows(2);
+        const filter = document.querySelector<HTMLSelectElement>('[data-bis="action-filter"]')!;
+        filter.value = "buttonLink";
+        filter.dispatchEvent(new Event("change"));
+        await waitForRows(1);
+        const search = document.querySelector<HTMLInputElement>('[data-bis="search"]')!;
+        search.value = "sync-now";
+        search.dispatchEvent(new Event("input"));
+        await waitForRows(1);
     });
 });

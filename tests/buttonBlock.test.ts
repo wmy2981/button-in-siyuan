@@ -449,3 +449,49 @@ describe("button constants", () => {
         expect(DEFAULT_BUTTON_ICON).toBe("iconCirclePlay");
     });
 });
+
+describe("buttonLink action", () => {
+    it("round-trips valid buttonLink actions and drops invalid targetType", () => {
+        const valid = makeConfig({action: {type: "buttonLink", targetType: "sidebar", target: "run.json"}});
+        expect(parseButtonConfig(serializeButtonConfig(valid), DEFAULT_TEXT)).toEqual(valid);
+        const invalid = JSON.stringify({text: "Bad", action: {type: "buttonLink", targetType: "other", target: "x"}});
+        expect(parseButtonConfig(invalid, DEFAULT_TEXT)?.action).toBeUndefined();
+    });
+
+    it("forwards execution while preserving the clicked source button context", async () => {
+        const context = makeContext();
+        const sourceElement = document.createElement("div");
+        fetchSyncPost.mockResolvedValue({
+            code: 0,
+            data: [{
+                type: "custom",
+                markdown: ";;;button-in-siyuan/button\n{}\n;;;",
+                content: JSON.stringify({text: "Target", action: {type: "script", script: "return blockID;"}}),
+            }],
+        });
+
+        runAction(context, {
+            blockID: "source-id",
+            blockElement: sourceElement,
+            config: makeConfig({action: {type: "buttonLink", targetType: "block", target: "target-id"}}),
+        });
+        await flushPromises();
+
+        expect(runScript).toHaveBeenCalledWith(context, {
+            blockID: "source-id",
+            blockElement: sourceElement,
+            code: "return blockID;",
+        });
+    });
+
+    it("shows a message when the buttonLink target fails to resolve", async () => {
+        const context = makeContext();
+        fetchSyncPost.mockResolvedValue({code: 0, data: []});
+        runAction(context, {
+            blockID: "source-id",
+            config: makeConfig({action: {type: "buttonLink", targetType: "block", target: "missing-id"}}),
+        });
+        await flushPromises();
+        expect(showMessage).toHaveBeenCalledWith("buttonLinkMissing");
+    });
+});
