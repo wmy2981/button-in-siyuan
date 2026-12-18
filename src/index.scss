@@ -575,16 +575,49 @@
 
     &__search {
         position: relative;
-        display: flex;
-        align-items: center;
+        overflow: visible;
+        border-radius: var(--b3-border-radius);
+        outline: 0 !important;
+        box-shadow: none !important;
 
+        .b3-form__icon-icon {
+            position: absolute;
+            left: 9px;
+            top: 50%;
+            width: 16px;
+            height: 16px;
+            transform: translateY(-50%);
+            pointer-events: none;
+            z-index: 1;
+        }
+
+        // 用随圆角渲染的 box-shadow 替代 outline，并屏蔽宿主与主题在聚焦时叠加的直角 outline
         input.b3-text-field {
-            padding-right: 28px;
+            padding-left: 34px !important;
+            padding-right: 28px !important;
+            border: 0 !important;
+            border-radius: var(--b3-border-radius);
+            outline: 0 !important;
+            outline-offset: 0 !important;
+            appearance: none;
+            -webkit-appearance: none;
+            box-shadow: inset 0 0 0 1px var(--b3-border-color);
+
+            &:hover:not(:focus):not(:disabled) {
+                box-shadow: inset 0 0 0 1px var(--b3-border-color), 0 0 0 .6px var(--b3-border-color);
+            }
+
+            &:focus,
+            &:focus-visible {
+                outline: 0 !important;
+                box-shadow: inset 0 0 0 1px var(--b3-theme-primary-light), 0 0 0 .6px var(--b3-theme-primary-lighter) !important;
+            }
         }
     }
 
     &__search-clear {
         position: absolute;
+        top: 50%;
         right: 4px;
         display: flex;
         align-items: center;
@@ -598,7 +631,7 @@
         color: var(--b3-theme-on-surface);
         cursor: pointer;
         opacity: 0;
-        transform: scale(.8);
+        transform: translateY(-50%) scale(.8);
         pointer-events: none;
         transition: opacity .15s cubic-bezier(0, 0, .2, 1),
             transform .15s cubic-bezier(0, 0, .2, 1),
@@ -607,13 +640,13 @@
 
         &--visible {
             opacity: 1;
-            transform: scale(1);
+            transform: translateY(-50%) scale(1);
             pointer-events: auto;
         }
 
         svg {
-            width: 14px;
-            height: 14px;
+            width: 12px;
+            height: 12px;
         }
 
         &:hover {
@@ -621,7 +654,7 @@
         }
 
         &:active {
-            transform: scale(.92);
+            transform: translateY(-50%) scale(.92);
         }
     }
 

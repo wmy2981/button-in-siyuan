@@ -310,5 +310,11 @@ describe("SidebarController", () => {
         container.querySelector<HTMLButtonElement>('[data-bis="toggle-show-all"]')!.click();
         expect(container.querySelector('[data-bis-group-id="g-global"]')?.classList.contains("bis-sidebar__group--enter")).toBe(false);
         expect(container.querySelector('[data-bis-group-id="g-work"]')?.classList.contains("bis-sidebar__group--enter")).toBe(true);
+
+        // 搜索框复用原生类名与无圆底清除图标
+        const search = container.querySelector<HTMLInputElement>('[data-bis="search"]')!;
+        expect(search.classList.contains("b3-form__icon-input")).toBe(true);
+        expect(search.classList.contains("b3-form__icona")).toBe(false);
+        expect(container.querySelector('[data-bis="clear-search"] use')?.getAttribute("xlink:href")).toBe("#iconClose");
     });
 });
