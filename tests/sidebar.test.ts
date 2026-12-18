@@ -239,7 +239,9 @@ describe("SidebarController", () => {
         vi.useFakeTimers();
         const alpha = container.querySelector<HTMLButtonElement>('[data-bis-button-id="b1"]')!;
         const groupHeader = container.querySelector<HTMLElement>('[data-bis-group-id="g-global"] [data-bis="group-header"]')!;
-        // 移动端禁用按钮与分组拖拽，避免与长按菜单冲突
+        // 移动端使用原生 .toolbar.toolbar--dark + .toolbar__icon 顶栏，且禁用按钮与分组拖拽
+        expect(container.querySelector(".toolbar.toolbar--dark")).not.toBeNull();
+        expect(container.querySelectorAll(".toolbar .toolbar__icon")).toHaveLength(3);
         expect(alpha.draggable).toBe(false);
         expect(groupHeader.draggable).toBe(false);
         alpha.dispatchEvent(touchEvent("touchstart", [{clientX: 10, clientY: 10}]));
@@ -311,10 +313,13 @@ describe("SidebarController", () => {
         expect(container.querySelector('[data-bis-group-id="g-global"]')?.classList.contains("bis-sidebar__group--enter")).toBe(false);
         expect(container.querySelector('[data-bis-group-id="g-work"]')?.classList.contains("bis-sidebar__group--enter")).toBe(true);
 
-        // 搜索框复用原生类名与无圆底清除图标
+        // 搜索框复用原生类名与无圆底清除图标，桌面端顶栏严格复用原生 .file-tree / .block__icons / .fn__space
         const search = container.querySelector<HTMLInputElement>('[data-bis="search"]')!;
         expect(search.classList.contains("b3-form__icon-input")).toBe(true);
         expect(search.classList.contains("b3-form__icona")).toBe(false);
         expect(container.querySelector('[data-bis="clear-search"] use')?.getAttribute("xlink:href")).toBe("#iconClose");
+        expect(container.classList.contains("file-tree")).toBe(true);
+        expect(container.querySelectorAll(".block__icons > span.block__icon")).toHaveLength(4);
+        expect(container.querySelectorAll(".block__icons > .fn__space")).toHaveLength(3);
     });
 });

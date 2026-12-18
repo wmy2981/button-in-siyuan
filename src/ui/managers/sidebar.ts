@@ -302,7 +302,7 @@ export class SidebarController {
     private bodyElement?: HTMLElement;
     private searchInput?: HTMLInputElement;
     private clearSearchButton?: HTMLButtonElement;
-    private showAllButton?: HTMLButtonElement;
+    private showAllButton?: Element;
 
     private data: ISidebarData = emptySidebarData();
     private lastSavedRaw = "";
@@ -349,54 +349,114 @@ export class SidebarController {
         this.resetRenderSnapshot();
 
         container.classList.add("fn__flex-column", "bis-sidebar");
+        container.classList.toggle("file-tree", !context.isMobile);
+        container.classList.toggle("dockPanel", !context.isMobile);
         container.classList.toggle("bis-sidebar--mobile", context.isMobile);
         container.replaceChildren();
 
-        // 顶部标题栏与操作按钮：复用思源 Dock 原生 `.block__icons` / `.block__icon`
-        const header = document.createElement("div");
-        header.className = "block__icons bis-sidebar__header";
-        const logo = document.createElement("div");
-        logo.className = "block__logo fn__flex-1";
-        logo.textContent = i18n.sidebarTitle;
-        header.append(logo);
+        const createHeaderSpace = () => {
+            const space = document.createElement("span");
+            space.className = "fn__space";
+            return space;
+        };
 
-        const showAllButton = document.createElement("button");
-        showAllButton.type = "button";
-        showAllButton.className = "block__icon b3-tooltips b3-tooltips__sw";
-        showAllButton.dataset.bis = "toggle-show-all";
-        showAllButton.setAttribute("aria-label", i18n.sidebarShowAllGroups);
-        showAllButton.setAttribute("aria-pressed", "false");
-        showAllButton.title = i18n.sidebarShowAllGroups;
-        showAllButton.append(createSvgIcon("iconEyeoff"));
-        this.showAllButton = showAllButton;
+        const bindActivate = (element: Element, handler: () => void) => {
+            const onKeyDown = (event: Event) => {
+                const key = (event as KeyboardEvent).key;
+                if (key === "Enter" || key === " ") {
+                    event.preventDefault();
+                    handler();
+                }
+            };
+            element.addEventListener("click", handler);
+            element.addEventListener("keydown", onKeyDown);
+            this.cleanups.push(() => {
+                element.removeEventListener("click", handler);
+                element.removeEventListener("keydown", onKeyDown);
+            });
+        };
 
-        const newGroupButton = document.createElement("button");
-        newGroupButton.type = "button";
-        newGroupButton.className = "block__icon b3-tooltips b3-tooltips__sw";
-        newGroupButton.dataset.bis = "new-group";
-        newGroupButton.setAttribute("aria-label", i18n.sidebarNewGroup);
-        newGroupButton.title = i18n.sidebarNewGroup;
-        newGroupButton.append(createSvgIcon("iconFolder"));
+        let header: HTMLElement;
+        let showAllButton: Element;
+        let newGroupButton: Element;
+        let newButtonButton: Element;
 
-        const newButtonButton = document.createElement("button");
-        newButtonButton.type = "button";
-        newButtonButton.className = "block__icon b3-tooltips b3-tooltips__sw";
-        newButtonButton.dataset.bis = "new-button";
-        newButtonButton.setAttribute("aria-label", i18n.sidebarNewButton);
-        newButtonButton.title = i18n.sidebarNewButton;
-        newButtonButton.append(createSvgIcon("iconAdd"));
+        if (context.isMobile) {
+            // 移动端复用思源原生侧栏顶栏（见 MobileOutline / MobileFiles / Inbox）：
+            // `.toolbar.toolbar--dark` + `.toolbar__text` + `<svg class="toolbar__icon">`
+            header = document.createElement("div");
+            header.className = "toolbar toolbar--dark";
+            const title = document.createElement("div");
+            title.className = "toolbar__text";
+            title.textContent = i18n.sidebarTitle;
 
-        header.append(showAllButton, newGroupButton, newButtonButton);
-        if (!context.isMobile) {
+            const createMobileAction = (icon: string, bis: string, label: string) => {
+                const svg = createSvgIcon(icon, "toolbar__icon");
+                svg.dataset.bis = bis;
+                svg.setAttribute("role", "button");
+                svg.setAttribute("tabindex", "0");
+                svg.setAttribute("aria-label", label);
+                return svg;
+            };
+
+            showAllButton = createMobileAction("iconEyeoff", "toggle-show-all", i18n.sidebarShowAllGroups);
+            showAllButton.setAttribute("aria-pressed", "false");
+            newGroupButton = createMobileAction("iconFolder", "new-group", i18n.sidebarNewGroup);
+            newButtonButton = createMobileAction("iconAdd", "new-button", i18n.sidebarNewButton);
+
+            header.append(
+                createHeaderSpace(),
+                title,
+                createHeaderSpace(),
+                showAllButton,
+                newGroupButton,
+                newButtonButton,
+            );
+        } else {
+            // 桌面端复用思源原生 Dock 顶栏（见 Files / Bookmark / Tag / Outline）：
+            // `.file-tree` + `.block__icons` + `<span class="block__icon ariaLabel">` + `<span class="fn__space">`
+            header = document.createElement("div");
+            header.className = "block__icons";
+            const logo = document.createElement("div");
+            logo.className = "block__logo fn__flex-1";
+            logo.textContent = i18n.sidebarTitle;
+
+            const createDesktopAction = (icon: string, bis: string, label: string) => {
+                const item = document.createElement("span");
+                item.className = "block__icon ariaLabel";
+                item.dataset.bis = bis;
+                item.dataset.position = "north";
+                item.setAttribute("role", "button");
+                item.tabIndex = 0;
+                item.setAttribute("aria-label", label);
+                item.append(createSvgIcon(icon));
+                return item;
+            };
+
+            showAllButton = createDesktopAction("iconEyeoff", "toggle-show-all", i18n.sidebarShowAllGroups);
+            showAllButton.setAttribute("aria-pressed", "false");
+            newGroupButton = createDesktopAction("iconFolder", "new-group", i18n.sidebarNewGroup);
+            newButtonButton = createDesktopAction("iconAdd", "new-button", i18n.sidebarNewButton);
+
             const minButton = document.createElement("span");
             minButton.dataset.type = "min";
-            minButton.className = "block__icon b3-tooltips b3-tooltips__sw";
-            const minLabel = window.siyuan?.languages?.min || i18n.close;
-            minButton.setAttribute("aria-label", minLabel);
-            minButton.title = minLabel;
+            minButton.dataset.position = "north";
+            minButton.className = "block__icon ariaLabel";
+            minButton.setAttribute("aria-label", window.siyuan?.languages?.min || i18n.close);
             minButton.append(createSvgIcon("iconMin"));
-            header.append(minButton);
+
+            header.append(
+                logo,
+                showAllButton,
+                createHeaderSpace(),
+                newGroupButton,
+                createHeaderSpace(),
+                newButtonButton,
+                createHeaderSpace(),
+                minButton,
+            );
         }
+        this.showAllButton = showAllButton;
 
         // 搜索框行：复用思源原生 `.b3-form__icon` + `.b3-form__icon-icon` + `.b3-form__icon-input`
         const searchBar = document.createElement("div");
@@ -458,18 +518,15 @@ export class SidebarController {
 
         searchInput.addEventListener("input", onSearchInput);
         clearButton.addEventListener("click", onClearSearch);
-        showAllButton.addEventListener("click", onToggleShowAll);
         body.addEventListener("dragleave", onBodyDragLeave);
-        newGroupButton.addEventListener("click", onNewGroup);
-        newButtonButton.addEventListener("click", onNewButton);
+        bindActivate(showAllButton, onToggleShowAll);
+        bindActivate(newGroupButton, onNewGroup);
+        bindActivate(newButtonButton, onNewButton);
 
         this.cleanups.push(() => {
             searchInput.removeEventListener("input", onSearchInput);
             clearButton.removeEventListener("click", onClearSearch);
-            showAllButton.removeEventListener("click", onToggleShowAll);
             body.removeEventListener("dragleave", onBodyDragLeave);
-            newGroupButton.removeEventListener("click", onNewGroup);
-            newButtonButton.removeEventListener("click", onNewButton);
         });
 
         this.bindEventBus();
@@ -937,14 +994,22 @@ export class SidebarController {
         if (!this.showAllButton) {
             return;
         }
-        const {i18n} = this.getContext();
-        this.showAllButton.classList.toggle("bis-sidebar__icon--active", this.showAll);
+        const context = this.getContext();
+        const {i18n} = context;
+        const activeClass = context.isMobile ? "toolbar__icon--active" : "block__icon--active";
+        this.showAllButton.classList.toggle(activeClass, this.showAll);
         this.showAllButton.setAttribute("aria-pressed", String(this.showAll));
         const label = this.showAll ? i18n.sidebarShowMatchedGroups : i18n.sidebarShowAllGroups;
         this.showAllButton.setAttribute("aria-label", label);
-        this.showAllButton.title = label;
-        const icon = createSvgIcon(this.showAll ? "iconEye" : "iconEyeoff");
-        this.showAllButton.replaceChildren(icon);
+        const iconName = this.showAll ? "#iconEye" : "#iconEyeoff";
+        const use = this.showAllButton.querySelector("use");
+        if (use) {
+            use.setAttribute("href", iconName);
+            use.setAttributeNS("http://www.w3.org/1999/xlink", "xlink:href", iconName);
+        }
+        const icon = this.showAllButton.tagName.toLowerCase() === "svg"
+            ? this.showAllButton
+            : this.showAllButton.querySelector("svg");
         safeAnimate(icon, [
             {opacity: 0.4, transform: "scale(.85)"},
             {opacity: 1, transform: "scale(1)"},
