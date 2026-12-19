@@ -129,13 +129,16 @@ Responses have the shape `{code, msg, data}`, and `code === 0` means success.
 | --- | --- | --- |
 | `showMessage` | `showMessage(text, timeout?, type?, id?)` | Native toast; `type` is `"info"` or `"error"`, and it returns the message id |
 | `hideMessage` | `hideMessage(id?)` | Hides a toast |
-| `confirm` | `confirm(title, text, onConfirm?, onCancel?)` | Confirmation dialog |
-| `openInputDialog` | `openInputDialog({title, value, label?, type?, onConfirm, …})` | Asks the user for a piece of text |
-| `Dialog` | class | Build your own window: `new Dialog({title, width, content})`, then use `dialog.element` |
-| `Menu` | class | Build your own menu: `new Menu()`, `menu.addItem({...})`, `menu.open({x, y})` |
-| `Setting` | class | The settings-panel component |
+| `confirm` | `confirm(title, text, onConfirm?, onCancel?)` / `confirm({title, text, confirm?, cancel?, isDelete?, mobileSheet?, …})` | Confirmation dialog; options form supports async `confirm` and mobile bottom sheet |
+| `openInputDialog` | `openInputDialog({title, value, label?, type?, mobileSheet?, awaitConfirm?, onConfirm, …})` | Asks the user for a piece of text |
+| `openMobileSheetDialog` | `openMobileSheetDialog({title?, content, mobileSheet?, …})` | Opens a bottom sheet on mobile, or a normal `Dialog` on desktop |
+| `Dialog` | class | Build your own window: `new Dialog({title, width, content, beforeClose?, containerClassName?})`, then use `dialog.element` |
+| `Menu` | class | Build your own menu: `new Menu()`, `menu.addItem({...})`, `menu.open({x, y})`, or `Menu.toggle({target, build, show})` |
+| `Setting` | class | The settings-panel component (`open(name)` / `close()`) |
 | `openSetting` | `openSetting(app)` | Opens SiYuan's **Settings** (starting on the Editor tab); open **this plugin's** panel with `plugin.openSetting()` |
 | `openEmoji` | `openEmoji({position, selectedCB?})` | Icon panel; `selectedCB(emoji)` receives the picked icon |
+| `openColorPicker` | `openColorPicker({value, title?, ownerPlugin, ownerElement, onPreview?, onPreviewEnd?})` | Built-in sRGB color picker (HEX/RGB); returns `{result, destroy()}` |
+| `openDatePicker` | `openDatePicker({type, value?, min?, max?, step?, required?, title?, locale?, ownerPlugin, ownerElement})` | Built-in date/datetime-local/time picker; returns `{result, destroy()}` |
 | `openAssetPicker` | `openAssetPicker({exts?, match?})` | Asset picker; resolves with `{path}` or `null` when cancelled |
 | `openAttributePanel` | `openAttributePanel({data?, nodeElement?, focusName, protyle?})` | Block attribute panel; pass either `data` or `nodeElement` |
 
@@ -161,14 +164,16 @@ Responses have the shape `{code, msg, data}`, and `code === 0` means success.
 | `toggleLeftDock` / `toggleRightDock` / `toggleBottomDock` | `toggleXxxDock(visible?)` | Shows / hides / toggles a whole dock bar; desktop only |
 | `isLeftDockVisible` / `isRightDockVisible` / `isBottomDockVisible` | `isXxxDockVisible()` | Whether that dock bar is visible; desktop only |
 | `expandDocTree` | `expandDocTree({id, isSetCurrent?})` | Expands and selects in the document tree (a notebook ID or a document ID) |
+| `openDocTreeMenu` | `openDocTreeMenu({items, position?})` | Opens the native document/notebook context menu for one or more targets; resolves to `boolean` |
 
 ### 2.5 Editor, hotkeys and export
 
 | Name | Signature | Notes |
 | --- | --- | --- |
+| `insertContent` | `insertContent({data, dataType?, editor?, range?})` | Inserts Markdown or HTML at the current or remembered selection of a visible editor; returns `{status}` |
 | `setEditorFontSize` | `setEditorFontSize(fontSize, options?)` | Sets the editor font size, returning the effective one |
 | `adjustEditorFontSize` | `adjustEditorFontSize(action, options?)` | Steps the font size up / down / back to default, returning the effective one |
-| `globalCommand` | `globalCommand(command, app)` | Runs a global command (`globalSearch`, `fileTree`…); the supported set differs per frontend |
+| `globalCommand` | `globalCommand(command, app, range?, openOnly?)` | Runs a global command (`globalSearch`, `fileTree`…); the supported set differs per frontend |
 | `adaptHotkey` | `adaptHotkey(hotkey)` | Adapts hotkey text to the current platform (`⌘` on macOS) |
 | `saveExportFile` | `saveExportFile(uri, msgId?)` | Hands a kernel export to the user to save |
 

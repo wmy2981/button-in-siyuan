@@ -49,13 +49,15 @@ describe("createScriptScope", () => {
         expect(scope.names).toEqual(expect.arrayContaining([
             "app", "plugin", "siyuan", "Lute", "Constants", "platformUtils", "Protyle", "ProtyleMethod",
             "Dialog", "Menu", "Setting", "Plugin", "fetchPost", "fetchSyncPost", "fetchGet",
-            "showMessage", "hideMessage", "confirm", "openInputDialog", "openSetting", "openTab",
-            "openWindow", "openMobileFileById", "openAssetPicker", "openEmoji", "openAttributePanel",
+            "showMessage", "hideMessage", "confirm", "openInputDialog", "openMobileSheetDialog",
+            "openSetting", "openTab", "openWindow", "openMobileFileById", "openAssetPicker",
+            "openColorPicker", "openDatePicker", "openEmoji", "openAttributePanel",
             "getActiveEditor", "getActiveTab", "getAllEditor", "getAllModels", "getAllTabs",
             "getModelByDockType", "toggleLeftDock", "toggleRightDock", "toggleBottomDock",
             "isLeftDockVisible", "isRightDockVisible", "isBottomDockVisible", "globalCommand",
             "adaptHotkey", "saveExportFile", "saveLayout", "setEditorFontSize", "adjustEditorFontSize",
-            "expandDocTree", "getFrontend", "getBackend", "exitSiYuan", "lockScreen",
+            "insertContent", "expandDocTree", "openDocTreeMenu", "getFrontend", "getBackend",
+            "exitSiYuan", "lockScreen",
             "protyle", "blockID", "isMobile", "i18n",
         ]));
         expect(valueOf(scope, "isMobile")).toBe(true);

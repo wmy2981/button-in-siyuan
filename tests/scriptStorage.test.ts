@@ -71,6 +71,14 @@ describe("createScriptPlugin", () => {
             expect(plugin.loadData).toHaveBeenCalledWith("   ");
         });
 
+        it("passes path traversal segments through untouched for host validation", async () => {
+            const plugin = makePlugin();
+            plugin.loadData.mockRejectedValue({code: 400, msg: "Invalid storage name", data: null});
+            const proxy = createScriptPlugin(plugin as never);
+            await expect(proxy.loadData("../settings")).rejects.toMatchObject({code: 400});
+            expect(plugin.loadData).toHaveBeenCalledWith("../settings");
+        });
+
         it("returns the empty new value when neither location has data", async () => {
             const plugin = makePlugin();
             plugin.loadData.mockResolvedValueOnce("");
@@ -120,6 +128,17 @@ describe("createScriptPlugin", () => {
             await expect(proxy.saveData("count", 4)).resolves.toBe("ok");
         });
 
+        it("ignores a 404 rejection when the legacy file does not exist (SiYuan 3.9+)", async () => {
+            const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+            const plugin = makePlugin();
+            plugin.saveData.mockResolvedValue({code: 0});
+            plugin.removeData.mockRejectedValue({code: 404, msg: "not found", data: null});
+            const proxy = createScriptPlugin(plugin as never);
+            await expect(proxy.saveData("count", 4)).resolves.toEqual({code: 0});
+            expect(warn).not.toHaveBeenCalled();
+            warn.mockRestore();
+        });
+
         it("passes the plugin's own settings file through untouched", async () => {
             const plugin = makePlugin();
             plugin.saveData.mockResolvedValue(undefined);
@@ -153,6 +172,23 @@ describe("createScriptPlugin", () => {
             plugin.removeData.mockRejectedValueOnce(new Error("read-only"));
             const proxy = createScriptPlugin(plugin as never);
             await expect(proxy.removeData("count")).resolves.toEqual({code: 0});
+        });
+
+        it("removes the legacy file when the new location rejects with 404 (SiYuan 3.9+)", async () => {
+            const plugin = makePlugin();
+            plugin.removeData.mockRejectedValueOnce({code: 404, msg: "not found", data: null});
+            plugin.removeData.mockResolvedValueOnce({code: 0, msg: "", data: null});
+            const proxy = createScriptPlugin(plugin as never);
+            await expect(proxy.removeData("count")).resolves.toEqual({code: 0, msg: "", data: null});
+            expect(plugin.removeData.mock.calls).toEqual([["storage/count"], ["count"]]);
+        });
+
+        it("rethrows 404 when neither new nor legacy location exists (SiYuan 3.9+)", async () => {
+            const plugin = makePlugin();
+            plugin.removeData.mockRejectedValue({code: 404, msg: "not found", data: null});
+            const proxy = createScriptPlugin(plugin as never);
+            await expect(proxy.removeData("count")).rejects.toMatchObject({code: 404});
+            expect(plugin.removeData.mock.calls).toEqual([["storage/count"], ["count"]]);
         });
 
         it("passes the plugin's own settings file through untouched", async () => {

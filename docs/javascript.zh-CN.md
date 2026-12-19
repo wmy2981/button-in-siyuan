@@ -101,13 +101,16 @@ jsdelivr CDN连不上或取不到文件时，改用 GitHub 原文件地址：`ht
 | --- | --- | --- |
 | `showMessage` | `showMessage(text, timeout?, type?, id?)` | 原生 Toast；`type` 取 `"info"` 或 `"error"`，返回消息 id |
 | `hideMessage` | `hideMessage(id?)` | 收起 Toast |
-| `confirm` | `confirm(title, text, onConfirm?, onCancel?)` | 确认对话框 |
-| `openInputDialog` | `openInputDialog({title, value, label?, type?, onConfirm, …})` | 让用户输入一段文本 |
-| `Dialog` | 类 | 自建窗口：`new Dialog({title, width, content})`，用 `dialog.element` 取 DOM |
-| `Menu` | 类 | 自建菜单：`new Menu()`、`menu.addItem({...})`、`menu.open({x, y})` |
-| `Setting` | 类 | 设置面板组件 |
+| `confirm` | `confirm(title, text, onConfirm?, onCancel?)` / `confirm({title, text, confirm?, cancel?, isDelete?, mobileSheet?, …})` | 确认对话框；对象形式支持异步 `confirm` 与移动端底部抽屉 |
+| `openInputDialog` | `openInputDialog({title, value, label?, type?, mobileSheet?, awaitConfirm?, onConfirm, …})` | 让用户输入一段文本 |
+| `openMobileSheetDialog` | `openMobileSheetDialog({title?, content, mobileSheet?, …})` | 移动端打开底部抽屉，桌面端以相同配置打开普通 `Dialog` |
+| `Dialog` | 类 | 自建窗口：`new Dialog({title, width, content, beforeClose?, containerClassName?})`，用 `dialog.element` 取 DOM |
+| `Menu` | 类 | 自建菜单：`new Menu()`、`menu.addItem({...})`、`menu.open({x, y})` 或 `Menu.toggle({target, build, show})` |
+| `Setting` | 类 | 设置面板组件（`open(name)` / `close()`） |
 | `openSetting` | `openSetting(app)` | 打开思源「设置」（默认「编辑器」页）；**本插件**的设置面板用 `plugin.openSetting()` |
 | `openEmoji` | `openEmoji({position, selectedCB?})` | 图标面板，`selectedCB(emoji)` 拿选中图标 |
+| `openColorPicker` | `openColorPicker({value, title?, ownerPlugin, ownerElement, onPreview?, onPreviewEnd?})` | 内置 sRGB 颜色选择器（HEX/RGB），返回 `{result, destroy()}` |
+| `openDatePicker` | `openDatePicker({type, value?, min?, max?, step?, required?, title?, locale?, ownerPlugin, ownerElement})` | 内置日期/时间选择器，返回 `{result, destroy()}` |
 | `openAssetPicker` | `openAssetPicker({exts?, match?})` | 资源选择器；选中给 `{path}`，取消给 `null` |
 | `openAttributePanel` | `openAttributePanel({data?, nodeElement?, focusName, protyle?})` | 块属性面板；`data` 与 `nodeElement` 二选一 |
 
@@ -133,14 +136,16 @@ jsdelivr CDN连不上或取不到文件时，改用 GitHub 原文件地址：`ht
 | `toggleLeftDock` / `toggleRightDock` / `toggleBottomDock` | `toggleXxxDock(visible?)` | 显示 / 隐藏 / 切换整条侧栏｜桌面端 |
 | `isLeftDockVisible` / `isRightDockVisible` / `isBottomDockVisible` | `isXxxDockVisible()` | 该侧栏是否可见｜桌面端 |
 | `expandDocTree` | `expandDocTree({id, isSetCurrent?})` | 在文档树里展开并定位（笔记本 ID 或文档 ID） |
+| `openDocTreeMenu` | `openDocTreeMenu({items, position?})` | 打开文档树原生的文档/笔记本右键菜单，返回 `Promise<boolean>` |
 
 ### 2.5 编辑器、快捷键与导出
 
 | 名字 | 签名 | 说明 |
 | --- | --- | --- |
+| `insertContent` | `insertContent({data, dataType?, editor?, range?})` | 在可见编辑器的当前或记忆选区插入 Markdown 或 HTML，返回 `{status}` |
 | `setEditorFontSize` | `setEditorFontSize(fontSize, options?)` | 设置编辑器字号，返回生效值 |
 | `adjustEditorFontSize` | `adjustEditorFontSize(action, options?)` | 放大 / 缩小 / 复位字号，返回生效值 |
-| `globalCommand` | `globalCommand(command, app)` | 执行全局命令（`globalSearch`、`fileTree` 等，各前端支持的命令不同） |
+| `globalCommand` | `globalCommand(command, app, range?, openOnly?)` | 执行全局命令（`globalSearch`、`fileTree` 等，各前端支持的命令不同） |
 | `adaptHotkey` | `adaptHotkey(hotkey)` | 把快捷键文本适配到当前平台（macOS 变 `⌘`） |
 | `saveExportFile` | `saveExportFile(uri, msgId?)` | 把内核导出的文件交给用户保存 |
 

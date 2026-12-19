@@ -334,25 +334,30 @@ export default class ButtonInSiYuan extends Plugin {
         managerButton.className = "b3-button b3-button--outline";
         managerButton.textContent = i18n.openButtonManager;
         managerButton.addEventListener("click", () => {
-            // 定位要回到文档，跳转前先关掉这个设置面板：面板是思源自己的 Dialog，而当前 siyuan 类型里
-            // Setting 还没有 close()，所以按实例从 window.siyuan.dialogs 找回它再销毁（与用户关窗同一条路径）
+            // 定位要回到文档，跳转前先关掉这个设置面板：优先调用 Setting.close()（思源 3.8.7+），
+            // 旧版宿主没有 close() 时回落到从 window.siyuan.dialogs 按实例找回再销毁
             const settingDialog = window.siyuan.dialogs.find((item) => item.element.contains(managerButton));
             openButtonBlockManager(this.context, {
-                onLocate: () => settingDialog?.destroy(),
+                onLocate: () => {
+                    if (typeof this.setting?.close === "function") {
+                        this.setting.close();
+                    } else {
+                        settingDialog?.destroy();
+                    }
+                },
             });
         });
         this.setting = new Setting({
-            confirmCallback: () => {
-                // 保存按钮不等待回调：这里自己把结果落盘、必要时提示
-                void this.saveSetting({
+            confirmCallback: () =>
+                // 思源 3.9+ 会经 dialog.runPending 等待异步 confirmCallback 完成后再关窗；旧版忽略返回值
+                this.saveSetting({
                     outputMode: outputSelect.value as TOutputMode,
                     debug: debugSwitch.checked,
                     codeWrap: wrapSelect.value as TCodeMode,
                     codeLigatures: ligatureSelect.value as TCodeMode,
                     agentSkill: skillSwitch.checked,
                     sidebar: sidebarSwitch.checked,
-                });
-            },
+                }),
         });
         this.setting.addItem({
             title: i18n.settingsOutputMode,
@@ -456,8 +461,7 @@ export default class ButtonInSiYuan extends Plugin {
         } finally {
             prototype.focus = focus;
         }
-        // 宿主的 `Setting.dialog` 运行时一定存在，当前 siyuan 类型声明里还没写，这里只做窄类型
-        const dialogElement = (this.setting as Setting & {dialog?: {element?: HTMLElement};}).dialog?.element;
+        const dialogElement = this.setting?.dialog?.element;
         dialogElement?.classList.add("bis-dialog-warm");
     }
 

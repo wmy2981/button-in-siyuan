@@ -185,6 +185,52 @@ describe("openLink", () => {
         expect(send).toHaveBeenCalledWith(Constants.SIYUAN_CMD, {cmd: "openPath", filePath: "/abs/a.png"});
     });
 
+    it("strips fragments before calling /api/asset/resolveAssetPath", () => {
+        const send = vi.fn();
+        (window as any).require = () => ({ipcRenderer: {send}});
+        fetchPost.mockImplementation((_url, _data, callback) => callback?.({code: 0, data: "/abs/clip.mp4"}));
+        openLink(contextWith(), "assets/clip.mp4#t=12", new MouseEvent("click", {shiftKey: true}));
+        expect(fetchPost).toHaveBeenCalledWith("/api/asset/resolveAssetPath", {path: "assets/clip.mp4"}, expect.any(Function));
+        expect(send).toHaveBeenCalledWith(Constants.SIYUAN_CMD, {cmd: "openPath", filePath: "/abs/clip.mp4"});
+    });
+
+    it("forwards themeMode and compact appearance hints on openPath when present", () => {
+        const send = vi.fn();
+        (window as any).require = () => ({ipcRenderer: {send}});
+        document.documentElement.dataset.themeMode = "dark";
+        document.documentElement.dataset.uiDensity = "compact";
+        try {
+            fetchPost.mockImplementation((_url, _data, callback) => callback?.({code: 0, data: "/abs/doc.md"}));
+            openLink(contextWith(), "assets/doc.md", new MouseEvent("click", {shiftKey: true}));
+            expect(send).toHaveBeenCalledWith(Constants.SIYUAN_CMD, {
+                cmd: "openPath",
+                filePath: "/abs/doc.md",
+                themeMode: "dark",
+                compact: true,
+            });
+        } finally {
+            delete document.documentElement.dataset.themeMode;
+            delete document.documentElement.dataset.uiDensity;
+        }
+    });
+
+    it("blocks network share paths and remote file URLs on desktop", () => {
+        const send = vi.fn();
+        (window as any).require = () => ({ipcRenderer: {send}});
+        openLink(contextWith(), "\\\\example.invalid\\share\\a.txt");
+        openLink(contextWith(), "file://example.invalid/share/a.txt");
+        expect(send).not.toHaveBeenCalled();
+        expect(openTab).not.toHaveBeenCalled();
+    });
+
+    it("treats non-asset HEIF/TIFF files as non-previewable", () => {
+        const send = vi.fn();
+        (window as any).require = () => ({ipcRenderer: {send}});
+        openLink(contextWith(), "FILE:///C:/dir/photo.tif");
+        expect(openTab).not.toHaveBeenCalled();
+        expect(send).toHaveBeenCalledWith(Constants.SIYUAN_CMD, {cmd: "openPath", filePath: "C:\\dir\\photo.tif"});
+    });
+
     it("shows the kernel message when the asset path cannot be resolved", () => {
         (window as any).require = () => ({ipcRenderer: {send: vi.fn()}});
         fetchPost.mockImplementation((_url, _data, callback) => callback?.({code: -1, msg: "no such asset"}));

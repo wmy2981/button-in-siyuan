@@ -43,14 +43,19 @@ export const adaptHotkey = vi.fn((..._args: TAny[]): void => undefined);
 export const adjustEditorFontSize = vi.fn((..._args: TAny[]): void => undefined);
 export const exitSiYuan = vi.fn((..._args: TAny[]): void => undefined);
 export const expandDocTree = vi.fn((..._args: TAny[]): void => undefined);
+export const insertContent = vi.fn((..._args: TAny[]): TAny => ({status: "inserted"}));
 export const isBottomDockVisible = vi.fn((): boolean => false);
 export const isLeftDockVisible = vi.fn((): boolean => false);
 export const isRightDockVisible = vi.fn((): boolean => false);
 export const lockScreen = vi.fn((..._args: TAny[]): void => undefined);
 export const openAssetPicker = vi.fn((..._args: TAny[]): void => undefined);
 export const openAttributePanel = vi.fn((..._args: TAny[]): void => undefined);
+export const openColorPicker = vi.fn((..._args: TAny[]): TAny => ({result: Promise.resolve({type: "cancel", reason: "cancel"}), destroy: vi.fn()}));
+export const openDatePicker = vi.fn((..._args: TAny[]): TAny => ({result: Promise.resolve({type: "cancel", reason: "cancel"}), destroy: vi.fn()}));
+export const openDocTreeMenu = vi.fn(async (..._args: TAny[]): Promise<boolean> => false);
 export const openEmoji = vi.fn((..._args: TAny[]): void => undefined);
 export const openMobileFileById = vi.fn((..._args: TAny[]): void => undefined);
+export const openMobileSheetDialog = vi.fn((options?: TAny): Dialog => new Dialog(options));
 export const openSetting = vi.fn((..._args: TAny[]): void => undefined);
 export const openWindow = vi.fn((..._args: TAny[]): void => undefined);
 export const saveLayout = vi.fn((..._args: TAny[]): void => undefined);
@@ -124,6 +129,11 @@ export class Dialog {
 /** 宿主菜单的替身：记录 addItem / addSeparator / open 的调用，供菜单相关断言使用。 */
 export class Menu {
     static instances: Menu[] = [];
+    static toggle = vi.fn((options: TAny): void => {
+        const menu = new Menu(options?.id);
+        options?.build?.(menu);
+        options?.show?.(menu);
+    });
 
     id?: string;
     items: TAny[] = [];
@@ -163,6 +173,10 @@ export class Setting {
     open = vi.fn((_name: string): void => {
         this.dialog = new Dialog({content: `<div class="b3-dialog__content"><input class="b3-text-field"></div>`});
         this.dialog.element.querySelector<HTMLElement>("input, textarea")?.focus();
+    });
+    close = vi.fn((): void => {
+        this.dialog?.destroy();
+        this.dialog = undefined;
     });
 
     constructor(options: TAny = {}) {

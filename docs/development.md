@@ -250,8 +250,8 @@ src/
   （issue #34）；原来的块被删掉时右侧回到空状态，不能留着已经不存在的项。
 * **在文档中定位**：跳转走 `siyuan://blocks/<id>`（宿主的 `processSiYuanUri` 负责打开所在文档、滚动到块并
   高亮），但**跳转前要先关掉管理窗口与设置面板**：管理窗口自己 `destroy()`，设置面板由入口通过
-  `IButtonBlockManagerOptions.onLocate` 关 —— 插件拿到的 `siyuan` 类型里 `Setting` 还没有 `close()`，入口按
-  实例从 `window.siyuan.dialogs` 里找回那个面板再 `destroy()`（与用户关窗同一条路径），否则文档上会压着两层窗口。
+  `IButtonBlockManagerOptions.onLocate` 优先调 `this.setting.close()`（思源 3.8.7+ 提供），旧版宿主无该方法时
+  回落到从 `window.siyuan.dialogs` 找回实例再 `destroy()`，否则文档上会压着两层窗口。
 * **编辑窗口的运行与删除**（issue #27）：左下角两个纯图标按钮，运行用 `runAction()` 走与点击按钮块同一条
   路径（表单当前值，不要求先保存；链接、内联脚本、脚本文件都一样），编辑窗口内按 `F5`（无修饰键、不连发）
   监听在 `dialog.element` 上调用同一个 `runCurrent()` 并阻止默认与冒泡（避免浏览器刷新与宿主全局快捷键同时触发；
@@ -269,13 +269,15 @@ src/
   读取时迁到 `storage/` 并删掉旧文件；写入时也会清掉旧位置的同名文件。插件自己的设置仍走原路径，不经过
   这层代理。
 * **链接操作**（`src/action/openLink.ts`）：效果要与文档里点 `[]()` 链接一致，即对齐宿主的
-  `app/src/editor/openLink.ts`。非本地地址一律交给 `platformUtils.openByMobile`（宿主用的同一个函数，
+  `app/src/editor/openLink.ts` 与 `app/src/editor/util.ts`。非本地地址一律交给 `platformUtils.openByMobile`（宿主用的同一个函数，
   `siyuan://` 与插件事件也在里面处理）；本地路径按 `window.siyuan.config.editor.assetOpen` 算动作，移动端
   与宿主一致、不认配置。**打开之前必须先把 `open-asset` / `open-link` 发给其他插件**（`emitToPlugins`，
   宿主没暴露，只能照它的做法遍历 `app.plugins` 的 eventBus）：这两个是可取消事件，接管资源打开的插件
   （如 editor-siyuan）靠 `preventDefault()` 顶掉默认行为；漏掉这一步的表现是「文档里点链接会被接管、从
-  按钮点却不会」。两个已知差距：`new-window` 回落成当前页签（宿主走 Electron 专用通道，插件 API 没有
-  入口）；远端内核（`--remote`）下宿主认为不是本地文件系统，插件仍按前端判断。
+  按钮点却不会」。桌面端与宿主一致拦截网络共享路径（`isNetworkFilePath`，如 UNC 与带主机名的 `file://`）；
+  调用 `/api/asset/resolveAssetPath` 前先剥离 `#fragment` 与 `.pdf?page=` 避免带媒体片段时解析失败；
+  `openPath` 在文档存在外观标记时透传 `themeMode` / `compact`。两个已知差距：`new-window` 回落成当前页签
+  （宿主走 Electron 专用通道，插件 API 没有入口）；远端内核（`--remote`）下宿主认为不是本地文件系统，插件仍按前端判断。
 * **脚本文件别被当成未引用资源**：按钮的引用关系写在块内容里，思源的引用扫描只看文档链接与块属性，看不到
   它，用户一「清理未引用资源」按钮就点不动了。所以把脚本路径写成块属性
   `custom-data-assets-button-in-siyuan`（思源把所有 `custom-data-assets` 开头的属性算作资源引用，用插件
@@ -337,11 +339,12 @@ src/
   空间移除插件时运行，只删 `settings`（issue #26）：`scripts/`、`storage/`、`topbar/` 与 `sidebar/` 都是用户内容，
   保留。清理走 `plugin.removeData`：它带发起窗口的 app id，裸调 `/api/file/removeFile` 会让本窗口收到
   storage 变更、在卸载过程中重载插件。先禁用再卸载时没有实例，宿主不调用任何钩子，设置会留下。
-* **设置**：字段都要过 `mergeSettings`（缺字段 / 非法值回落默认），`saveSettings` 写完读回校验（宿主的
-  `saveData` 在落盘前就可能 resolve，也不看 `response.code`），失败提示用户重试。面板**不传
+* **设置**：字段都要过 `mergeSettings`（缺字段 / 非法值回落默认），`saveSettings` 写完校验响应码并读回核对
+  （思源 3.9.0+ `saveData` / `removeData` 在 `code !== 0` 时直接 reject，旧版不看 `response.code`；`removeSettings`
+  与脚本存储代理 `scriptStorage.ts` 均将 404 reject 视为文件不存在的正常结果），失败提示用户重试。面板**不传
   `openInWindow`**；三个下拉列表都不传 `direction`：思源对 `<select>` 自己判成 column（标题在左、控件在
-  右），窗口窄于 750px 时再由它的响应式规则换成标题下面占满整行。`confirmCallback` 不等异步逻辑就关窗，
-  保存与副作用都在 `saveSetting()` 里自己处理；设置每次现取、不持有快照（渲染器与菜单项是加载时注册的）。
+  右），窗口窄于 750px 时再由它的响应式规则换成标题下面占满整行。`confirmCallback` 返回 `saveSetting()` Promise
+  （思源 3.9+ 经 `dialog.runPending` 等待保存完成再关窗，旧版忽略返回值）；设置每次现取、不持有快照（渲染器与菜单项是加载时注册的）。
   **设置必须存成对象**：插件存储文件没有扩展名，内核按内容嗅探 Content-Type，只有 `{…}` / `[…]` 才解析回
   对象，裸数字会变成字符串。
 

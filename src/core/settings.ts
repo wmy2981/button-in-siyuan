@@ -97,9 +97,22 @@ export const loadSettings = async (plugin: Plugin) => {
     return settings;
 };
 
-/** 保存设置，并读回校验（宿主的 saveData 在真正落盘前就可能 resolve，也不检查 response.code）。 */
+/** 判断宿主 reject 或响应对象是否表示文件不存在（思源 3.9.0+ `removeData` 在 code !== 0 时直接 reject）。 */
+const isNotFoundCode = (value: unknown) =>
+    typeof value === "object" && value !== null && (value as {code?: unknown}).code === 404;
+
+/**
+ * 保存设置，并读回校验。
+ *
+ * 思源 3.9.0+ 起 `saveData` 在 `code !== 0` 时直接 reject；更旧的版本不检查 code，
+ * 所以既检查返回值里的 `code`，也继续读回核对内容。
+ */
 export const saveSettings = async (plugin: Plugin, settings: ISettings) => {
-    await plugin.saveData(SETTINGS_STORAGE, settings);
+    const response = await plugin.saveData(SETTINGS_STORAGE, settings) as {code?: unknown; msg?: unknown} | undefined;
+    if (typeof response?.code === "number" && response.code !== 0) {
+        log.error("saveData returned a non-zero kernel code", {code: response.code, msg: response.msg});
+        return false;
+    }
     const written = mergeSettings(await plugin.loadData(SETTINGS_STORAGE));
     // mergeSettings 的字段顺序固定，两边都过一遍它，比较序列化结果即可覆盖全部字段
     if (JSON.stringify(written) !== JSON.stringify(mergeSettings(settings))) {
@@ -114,9 +127,9 @@ export const saveSettings = async (plugin: Plugin, settings: ISettings) => {
  * 卸载时只删设置文件（issue #26）：`scripts/`、`storage/`、`topbar/` 与 `sidebar/` 都是用户内容，一律保留。
  *
  * 走宿主的 `removeData` 而不是自己调 `/api/file/removeFile`：它会带上发起窗口的 app id，内核据此
- * 把 storage 变更推给别的窗口、排除自己（`kernel/model/push_reload.go`）；裸调会让本窗口也收到
- * 变更，而插件没有覆盖 `onDataChanged`，宿主会重载整个插件——那正是它被卸载的时候。
- * 文件不存在时内核回 404（从没改过设置就是这种情况），按成功处理。
+ * 把 storage 变更推给别的窗口、排除自己（`kernel/model/push_reload.go`）。
+ * 文件不存在时内核回 404（从没改过设置就是这种情况），按成功处理：旧版通过返回值返回 404，
+ * 思源 3.9.0+ 则直接 reject `{code: 404, ...}`，两处统一当作正常跳过。
  */
 export const removeSettings = async (plugin: Plugin) => {
     try {
@@ -129,6 +142,10 @@ export const removeSettings = async (plugin: Plugin) => {
             log.warn("failed to remove the plugin settings", {code: response.code, msg: response.msg});
         }
     } catch (error) {
+        if (isNotFoundCode(error)) {
+            log.debug("the plugin settings file is not there to remove");
+            return;
+        }
         // 只读模式、发布服务或实例已销毁时 removeData 直接 reject；卸载流程里不打扰用户
         log.warn("cannot remove the plugin settings", {error});
     }
