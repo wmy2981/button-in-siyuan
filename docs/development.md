@@ -246,7 +246,10 @@ src/
   `IButtonBlockManagerOptions.onLocate` 关 —— 插件拿到的 `siyuan` 类型里 `Setting` 还没有 `close()`，入口按
   实例从 `window.siyuan.dialogs` 里找回那个面板再 `destroy()`（与用户关窗同一条路径），否则文档上会压着两层窗口。
 * **编辑窗口的运行与删除**（issue #27）：左下角两个纯图标按钮，运行用 `runAction()` 走与点击按钮块同一条
-  路径（表单当前值，不要求先保存；链接、内联脚本、脚本文件都一样），删除走 `/api/block/deleteBlock` 并
+  路径（表单当前值，不要求先保存；链接、内联脚本、脚本文件都一样），编辑窗口内按 `F5`（无修饰键、不连发）
+  监听在 `dialog.element` 上调用同一个 `runCurrent()` 并阻止默认与冒泡（避免浏览器刷新与宿主全局快捷键同时触发；
+  子窗口在兄弟节点上且受 `window.siyuan.dialogs` 栈顶校验保护，不会误触发底层编辑窗口）；删除走
+  `/api/block/deleteBlock` 并
   先二次确认。删除成功后把 `saved` 置真再关窗，避免「放弃修改」再拦一次；笔记锁定时只禁用删除，运行照旧，
   因为直接点击锁定笔记里的按钮块本来就会执行。**按钮尺寸不要自己写死**：宿主的 `.b3-dialog__action` 是
   `align-items: center`，只有图标的按钮会缩到「16px 图标 + 8px 内边距」＝ 24px 高，图标因此显得偏大、按钮

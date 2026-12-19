@@ -371,6 +371,106 @@ describe("openButtonBlockEditor", () => {
         }));
     });
 
+    it("runs the current form when pressing F5 in the edit dialog", () => {
+        const onRun = vi.fn();
+        const {field, dialog} = open({onRun, config: makeConfig({action: {type: "link", link: "https://old.example"}})});
+        (field("link") as HTMLInputElement).value = "https://new.example";
+        const event = new KeyboardEvent("keydown", {key: "F5", bubbles: true, cancelable: true});
+        const windowListener = vi.fn();
+        window.addEventListener("keydown", windowListener);
+        try {
+            field("link").dispatchEvent(event);
+        } finally {
+            window.removeEventListener("keydown", windowListener);
+        }
+        expect(event.defaultPrevented).toBe(true);
+        expect(windowListener).not.toHaveBeenCalled();
+        expect(onRun).toHaveBeenCalledTimes(1);
+        expect(onRun).toHaveBeenCalledWith(expect.objectContaining({action: {type: "link", link: "https://new.example"}}));
+        expect(field("run").getAttribute("aria-label")).toBe("runButtonBlock (F5)");
+        void dialog;
+    });
+
+    it("runs through runAction on F5 in read-only preview mode", () => {
+        const {field, context} = open({editable: false});
+        const event = new KeyboardEvent("keydown", {key: "F5", bubbles: true, cancelable: true});
+        field("text").dispatchEvent(event);
+        expect(event.defaultPrevented).toBe(true);
+        expect(mocks.runAction).toHaveBeenCalledTimes(1);
+        expect(mocks.runAction).toHaveBeenCalledWith(context, expect.objectContaining({
+            blockID: "20240101000000-abcdefg",
+        }));
+    });
+
+    it("keeps the mobile run button label without the F5 hint", () => {
+        const {field} = open({}, makeContext({isMobile: true}));
+        expect(field("run").getAttribute("aria-label")).toBe("runButtonBlock");
+    });
+
+    it("ignores modified, repeated, composing, prevented, or non-topmost F5 events", () => {
+        const onRun = vi.fn();
+        const {field, dialog} = open({onRun});
+        const modifiers: Array<KeyboardEventInit> = [
+            {ctrlKey: true},
+            {metaKey: true},
+            {altKey: true},
+            {shiftKey: true},
+            {repeat: true},
+            {isComposing: true},
+        ];
+        for (const init of modifiers) {
+            const event = new KeyboardEvent("keydown", {key: "F5", bubbles: true, cancelable: true, ...init});
+            field("text").dispatchEvent(event);
+            expect(event.defaultPrevented).toBe(false);
+        }
+        const prevented = new KeyboardEvent("keydown", {key: "F5", bubbles: true, cancelable: true});
+        prevented.preventDefault();
+        field("text").dispatchEvent(prevented);
+
+        const composingKeyCode = new KeyboardEvent("keydown", {key: "F5", keyCode: 229, bubbles: true, cancelable: true});
+        field("text").dispatchEvent(composingKeyCode);
+        expect(composingKeyCode.defaultPrevented).toBe(false);
+
+        const otherDialog = new Dialog();
+        (window as any).siyuan.dialogs = [dialog, otherDialog];
+        const obscured = new KeyboardEvent("keydown", {key: "F5", bubbles: true, cancelable: true});
+        field("text").dispatchEvent(obscured);
+        expect(obscured.defaultPrevented).toBe(false);
+        (window as any).siyuan.dialogs = [dialog];
+
+        dialog.element.dataset.dialogClosing = "true";
+        const closing = new KeyboardEvent("keydown", {key: "F5", bubbles: true, cancelable: true});
+        field("text").dispatchEvent(closing);
+        expect(closing.defaultPrevented).toBe(false);
+
+        expect(onRun).not.toHaveBeenCalled();
+
+        delete dialog.element.dataset.dialogClosing;
+        dialog.destroy();
+        const afterDestroy = new KeyboardEvent("keydown", {key: "F5", bubbles: true, cancelable: true});
+        field("text").dispatchEvent(afterDestroy);
+        expect(afterDestroy.defaultPrevented).toBe(false);
+        expect(onRun).not.toHaveBeenCalled();
+    });
+
+    it("does not trigger the run handler when pressing F5 inside a disabled run button or child dialog", () => {
+        const onRun = vi.fn();
+        const {field} = open({onRun});
+        field<HTMLButtonElement>("run").disabled = true;
+        const disabledEvent = new KeyboardEvent("keydown", {key: "F5", bubbles: true, cancelable: true});
+        field("text").dispatchEvent(disabledEvent);
+        // 按钮禁用时不执行，但仍阻止默认行为与冒泡，避免在编辑窗口内误触浏览器刷新
+        expect(disabledEvent.defaultPrevented).toBe(true);
+        expect(onRun).not.toHaveBeenCalled();
+
+        field<HTMLButtonElement>("run").disabled = false;
+        const child = new Dialog();
+        const childEvent = new KeyboardEvent("keydown", {key: "F5", bubbles: true, cancelable: true});
+        child.element.dispatchEvent(childEvent);
+        expect(childEvent.defaultPrevented).toBe(false);
+        expect(onRun).not.toHaveBeenCalled();
+    });
+
     it("asks before closing a changed form", async () => {
         const {field, dialog} = open();
         (field("text") as HTMLInputElement).value = "Changed";
