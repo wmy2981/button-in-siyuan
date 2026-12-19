@@ -105,7 +105,7 @@ the console output and any thrown error appear in the result dialog, which can c
 plain text; the plugin also passes the console lines through to the SiYuan console. When that dialog
 opens is decided by the "JavaScript output dialog" setting (default: "With output").
 
-Scripts can call every API SiYuan exposes to plugins.
+Scripts can call every API SiYuan exposes to plugins, and can declare output mode, allowed frontends/backends, SiYuan and plugin version bounds, read-only/context/plugin guards, pre-run confirmation, re-entry lock, cooldown and async timeout with leading `// @bis-*` comments.
 
 Full guide with ready-to-paste examples: [docs/javascript.md](./docs/javascript.md).
 

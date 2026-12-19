@@ -9,6 +9,8 @@ import type {IContext} from "./core/context";
 import {openButtonBlockEditor} from "./ui/dialogs/editDialog";
 import type {II18n} from "./i18nKeys";
 import {createLogger, setDebugEnabled} from "./core/logger";
+import {clearPluginVersionCache} from "./core/pluginVersion";
+import {resetScriptRuntimeState} from "./script/scriptRunner";
 import {getMobileSafeMode, setMobileSafeMode} from "./ui/safeMode";
 import type {ISettings, TCodeMode, TOutputMode} from "./core/settings";
 import {CODE_MODES, DEFAULT_SETTINGS, loadSettings, OUTPUT_MODES, removeSettings, saveSettings} from "./core/settings";
@@ -147,6 +149,8 @@ export default class ButtonInSiYuan extends Plugin {
         this.removeTopBar(TOPBAR_ID);
         this.syncSidebarDock(false);
         this.sidebar.dispose();
+        resetScriptRuntimeState();
+        clearPluginVersionCache();
         log.info("plugin unloaded");
         // 禁用、重载与卸载都会走到这里：宿主的 teardown 一定先跑 onunload，只有卸载时才接着补跑
         // uninstall（siyuan 的 app/src/plugin/lifecycle.ts）。所以技能在这里删一次就覆盖了「禁用」

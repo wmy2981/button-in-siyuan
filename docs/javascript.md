@@ -25,21 +25,45 @@ section 3 contains a few full examples.
   to remember something.
 - **Calling the kernel**: `const response = await fetchPost("/api/…", {…})`; `code === 0` means success.
 
-### 1.1 Declaring when the result window opens and where the script runs
+### 1.1 Declaring script behaviour (`@bis-*`)
 
-At the very top of a script (before the first line of code) `//` comments can declare three things; declarations
-after the first code line are ignored:
+At the very top of a script (before the first line of code), `//` comments can declare guards, confirmation,
+concurrency controls and output strategy. Declarations after the first code line are ignored; repeating a
+declaration overrides the earlier one (`@bis-confirm` and `@bis-confirm-danger` override each other):
 
 | Declaration | Effect | Values |
 | --- | --- | --- |
 | `// @bis-output <mode>` | When the result window opens (modes below) | `always` / `output` / `console` / `warn` / `error` / `never` |
 | `// @bis-frontends <list>` | Frontends the script may run on | `all`, `desktop`, `desktop-window`, `mobile`, `browser-desktop`, `browser-mobile` |
 | `// @bis-backends <list>` | Backends the script may run on | `all`, `windows`, `linux`, `darwin`, `docker`, `android`, `ios`, `harmony` |
+| `// @bis-min-version <semver>` | Minimum SiYuan kernel version (inclusive) | SemVer, e.g. `3.8.6`, `3.9.0-alpha.1` (optional leading `v`) |
+| `// @bis-max-version <semver>` | Maximum SiYuan kernel version (inclusive) | SemVer |
+| `// @bis-min-plugin-version <semver>` | Minimum `button-in-siyuan` plugin version (inclusive) | SemVer, e.g. `0.5.0` |
+| `// @bis-max-plugin-version <semver>` | Maximum `button-in-siyuan` plugin version (inclusive) | SemVer |
+| `// @bis-readonly <mode>` | Whether execution is allowed in read-only or locked state | `allow` (default) / `deny` |
+| `// @bis-context <mode>` | Required execution context | `any` (default) / `doc` (active document) / `block` (button block context) |
+| `// @bis-plugins <list>` | Required enabled SiYuan plugins (all must be loaded) | Comma- or space-separated plugin names |
+| `// @bis-confirm [message]` | Ask for confirmation before running | Optional plain-text prompt; empty uses default prompt |
+| `// @bis-confirm-danger [message]` | Ask for destructive confirmation before running | Optional plain-text prompt; empty uses default prompt |
+| `// @bis-lock [scope]` | Block re-entrant runs while a previous run is active | `none` (default) / `self` (default when omitted) / `global` |
+| `// @bis-cooldown <duration>` | Minimum interval between runs of the same button/script | Positive duration: `ms` / `s` / `m` (bare number = `ms`), e.g. `500ms`, `2s`, `1m` |
+| `// @bis-timeout <duration>` | Async execution timeout | Same format as `@bis-cooldown` |
 
-Separate multiple values with commas or spaces. Without a declaration the output mode is the plugin's configured
-one (default `output`) and both the frontend and the backend are treated as `all`; an explicit `all` also means
-unrestricted. When the current environment is not in the declared list, no code runs and no result window opens:
-the user is told with a toast. The values are the same as SiYuan's marketplace `frontends` / `backends` fields.
+Rules and limits:
+
+- List values (`@bis-frontends`, `@bis-backends`, `@bis-plugins`) are comma- or space-separated. Omitting
+  `@bis-frontends` / `@bis-backends` or writing `all` means unrestricted; their values match SiYuan's marketplace
+  fields.
+- **Guard declarations** (`@bis-frontends`, `@bis-backends`, `@bis-min/max-version`, `@bis-min/max-plugin-version`,
+  `@bis-readonly`, `@bis-context`, `@bis-plugins`) fail closed on invalid values: when a guard is not met or invalid,
+  no code runs, no result window opens, and the user is told with a toast.
+- **Policy declarations** (`@bis-output`, `@bis-lock`, `@bis-cooldown`, `@bis-timeout`) ignore invalid values and
+  fall back to their defaults.
+- Evaluation order: environment → versions → context → read-only → required plugins → cooldown → lock →
+  confirmation → execution. Cancelling confirmation releases the lock immediately and does not start cooldown.
+- `@bis-timeout` rejects with a timeout error (reported according to `@bis-output`), releases the lock and restores
+  console capture. Because JavaScript is single-threaded, it only stops awaiting an async promise and cannot
+  interrupt a synchronous infinite loop.
 
 The output modes, and what the default `output` means:
 
@@ -56,6 +80,14 @@ The output modes, and what the default `output` means:
 // @bis-output error
 // @bis-frontends desktop, mobile
 // @bis-backends windows, linux, darwin
+// @bis-min-version 3.8.6
+// @bis-min-plugin-version 0.5.0
+// @bis-readonly deny
+// @bis-context doc
+// @bis-confirm-danger Run batch processing on the current document?
+// @bis-lock self
+// @bis-cooldown 2s
+// @bis-timeout 15s
 return 1 + 1;
 ```
 

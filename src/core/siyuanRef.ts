@@ -16,28 +16,38 @@ export const SIYUAN_REF_PLACEHOLDER = "{{siyuan-ref}}";
 const tagOf = (version: string) => `v${version.trim().replace(/^v/, "")}`;
 
 /**
- * 要钉进文档链接的版本引用。
+ * 解析当前思源内核版本号（不带 `v` 前缀，形如 `3.8.7-alpha.3`）。
  *
  * 优先本机内核版本：`window.siyuan.config.system.kernelVersion` 就是内核 `util.Ver`，插件加载时已经在
  * 内存里，不必多打一次接口。读不到时回落 `/api/system/version`（同一个值的权威来源）。
- * 两条路都拿不到时用 `dev` 分支：链接仍然可用，只是文档可能描述比本机更新的构建，文档里对这一点有说明。
  */
-export const resolveSiyuanRef = async () => {
+export const resolveSiyuanVersion = async (): Promise<string | undefined> => {
     const cached = window.siyuan?.config?.system?.kernelVersion;
     if (typeof cached === "string" && cached.trim()) {
-        log.debug("using the kernel version from the frontend config", {version: cached.trim()});
-        return tagOf(cached);
+        const version = cached.trim().replace(/^v/i, "");
+        log.debug("using the kernel version from the frontend config", {version});
+        return version;
     }
     try {
         const response = await fetchSyncPost("/api/system/version", {}, undefined, false);
         if (response.code === 0 && typeof response.data === "string" && response.data.trim()) {
-            return tagOf(response.data);
+            return response.data.trim().replace(/^v/i, "");
         }
         log.warn("cannot read the kernel version", {code: response.code, msg: response.msg});
     } catch (error) {
         log.warn("cannot read the kernel version", {error});
     }
-    return "dev";
+    return undefined;
+};
+
+/**
+ * 要钉进文档链接的版本引用。
+ *
+ * 两条路都拿不到时用 `dev` 分支：链接仍然可用，只是文档可能描述比本机更新的构建，文档里对这一点有说明。
+ */
+export const resolveSiyuanRef = async () => {
+    const version = await resolveSiyuanVersion();
+    return version ? tagOf(version) : "dev";
 };
 
 /** 把正文里的占位符换成版本引用。`replaceAll` 要 ES2021，而构建目标是 ES2019，所以用 split/join。 */

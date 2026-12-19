@@ -264,20 +264,43 @@ There is no default to fall back on: pick the one that fits, and say which one y
 back. The result window opens only when the script produces console output, a return value or an error; a toast
 and a window you build yourself are not affected by that rule.
 
-A script can override when that window opens and restrict where it runs with declarations at the very top,
-before the first line of code:
+A script can declare output mode, environment/version/context/read-only/plugin guards, pre-run confirmation and
+concurrency controls with `//` comments at the very top, before the first line of code:
 
 ```javascript
 // @bis-output error
 // @bis-frontends desktop, mobile
 // @bis-backends windows, linux, darwin
+// @bis-min-version 3.8.6
+// @bis-max-version 3.9.9
+// @bis-min-plugin-version 0.5.0
+// @bis-max-plugin-version 0.9.9
+// @bis-readonly deny
+// @bis-context doc
+// @bis-plugins other-plugin
+// @bis-confirm-danger Delete matching blocks in the current document?
+// @bis-lock self
+// @bis-cooldown 2s
+// @bis-timeout 15s
 ```
 
-`@bis-output` takes `always`, `output`, `console`, `warn`, `error` or `never`. `@bis-frontends` / `@bis-backends`
-take the marketplace plugin values (`all`, `desktop`, `desktop-window`, `mobile`, `browser-desktop`,
-`browser-mobile`; `all`, `windows`, `linux`, `darwin`, `docker`, `android`, `ios`, `harmony`), comma- or
-space-separated. Omitting a declaration means `all`. When the current environment is not declared, the code does
-not run and the user is told with a toast, so use it for scripts that only make sense on one platform.
+- Output: `@bis-output` takes `always`, `output`, `console`, `warn`, `error` or `never`.
+- Guards (fail closed on mismatch or invalid value, reporting with a toast without running):
+  - `@bis-frontends` / `@bis-backends` take the marketplace plugin values (`all`, `desktop`, `desktop-window`,
+    `mobile`, `browser-desktop`, `browser-mobile`; `all`, `windows`, `linux`, `darwin`, `docker`, `android`, `ios`,
+    `harmony`), comma- or space-separated (omitting means `all`).
+  - `@bis-min-version` / `@bis-max-version` bound SiYuan's kernel version (inclusive SemVer);
+    `@bis-min-plugin-version` / `@bis-max-plugin-version` bound `button-in-siyuan`'s own version.
+  - `@bis-readonly` takes `allow` (default) or `deny` (blocks when SiYuan or the target document is read-only/locked).
+  - `@bis-context` takes `any` (default), `doc` (requires an active document) or `block` (requires a button block).
+  - `@bis-plugins` takes comma- or space-separated plugin names that must all be enabled.
+- Confirmation & execution control:
+  - `@bis-confirm [message]` / `@bis-confirm-danger [message]` prompt the user before execution; cancelling skips the
+    run and does not start cooldown.
+  - `@bis-lock [none|self|global]` prevents overlapping runs (omitting the scope defaults to `self`).
+  - `@bis-cooldown <duration>` and `@bis-timeout <duration>` take positive durations (`ms`, `s`, `m`; bare number =
+    `ms`). `@bis-timeout` stops awaiting async promises and reports a timeout error; it cannot interrupt synchronous
+    loops. See §1.1 of `references/javascript.md` for full details.
 
 ```javascript
 // The usual shape of a finished button: a toast per click, and nothing to close.

@@ -15,7 +15,7 @@ src/
 ├── i18nKeys.ts         文案键类型，与 i18n/*.json 同键
 ├── i18n/               en.json、zh-CN.json
 ├── types/              *.md、*.scss 的模块声明
-├── core/               运行上下文与通用设施：context、logger、settings、pluginPaths、electron、siyuanRef
+├── core/               运行上下文与通用设施：context、logger、settings、pluginPaths、pluginVersion、electron、siyuanRef
 ├── button/             按钮块本体：解析与渲染（buttonBlock）、自绘图形（buttonIcon）
 ├── action/             按钮点下去做什么：链接解析与打开（openLink、assetOpen、assetReference）、命令（commands）、按钮块链接（buttonLink）
 ├── agent/              智能体相关：提示词填入（agentPrompt）、技能目录写入（agentSkill）
@@ -196,10 +196,17 @@ src/
 * **JavaScript 操作**：在页面上下文里整段包成 async 函数执行，执行期间接管 `console` 收集输出；弹窗策略
   改动时要同步 `docs/javascript*.md` 第 4 节。接管的同时把每一行原样放回宿主控制台，所以脚本的输出既在
   弹窗里、也在思源控制台里；`console.debug` 一档受设置里的「调试模式」控制，关着时既不进弹窗也不进控制台。
-  **脚本开头的 `@bis-*` 声明**（`src/script/scriptMeta.ts`，issue #21）在每次执行前解析：`@bis-output` 覆盖这一次的
-  弹窗策略；`@bis-frontends` / `@bis-backends` 用集市包同名列表的取值，当前环境不在列表里时只弹 Toast、
-  不执行代码也不弹结果弹窗。声明只认第一行代码之前的 `//` 注释，取值非法时输出策略回落设置、环境列表
-  退化成「哪儿都不能跑」（与集市包「列表非空且不匹配」的语义一致）。
+  **脚本开头的 `@bis-*` 声明**（`src/script/scriptMeta.ts`，issue #21、issue #37）在每次执行前解析：
+  - 输出与环境：`@bis-output` 覆盖这一次的弹窗策略；`@bis-frontends` / `@bis-backends` 用集市包同名列表的取值；
+  - 版本门禁：`@bis-min-version` / `@bis-max-version`（思源内核版本，经 `resolveSiyuanVersion()` 解析）与
+    `@bis-min-plugin-version` / `@bis-max-plugin-version`（本插件版本，经 `src/core/pluginVersion.ts` 读并缓存 `plugin.json`），按 SemVer 2.0.0 闭区间比较；
+  - 上下文与前提：`@bis-readonly`（`allow` / `deny`，检查全局只读、编辑器全局只读与当前文档锁定）、
+    `@bis-context`（`any` / `doc` / `block`）、`@bis-plugins`（检查 `app.plugins` 中是否全部已加载）；
+  - 确认与执行控制：`@bis-confirm` / `@bis-confirm-danger`（走 `confirmAction()` 确认框，正文写 `textContent` 且不聚焦确认按钮）、
+    `@bis-lock`（`none` / `self` / `global`，确认前占锁避免叠窗，`finally` 释放）、`@bis-cooldown`（确认通过后记录时间戳）、
+    `@bis-timeout`（`Promise.race` 异步超时并吸收晚到的 rejection，无法中断同步死循环）。
+  声明只认第一行代码之前的 `//` 注释；门禁类声明取值非法时一律 fail-closed（拒绝执行），策略类声明取值非法时记录 warn 并回落默认。
+  `onunload` 时调用 `resetScriptRuntimeState()` 与 `clearPluginVersionCache()` 保证重载幂等。
 * **JavaScript 文件操作**：每次点击都重新取代码（本地走 `/api/file/getFile`，云端重新下载）再交给同一个
   `runScript`，取不到只提示、不执行。**这几个内核文件接口没有用宿主的 `fetchPost`**：`getFile` 成功时回裸
   字节、出错才是 JSON 信封，而宿主对 `code < 0` 只弹提示、不调回调，403/404 拿不到 —— 那正是判断「文件

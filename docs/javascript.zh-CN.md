@@ -20,24 +20,48 @@
 - **每次都重新执行**：脚本不保存状态，要记住东西用 `plugin.saveData()` 或写进笔记。
 - **调用内核接口**：`const response = await fetchPost("/api/…", {…})`，响应的 `code` 为 `0` 才算成功。
 
-### 1.1 声明输出弹窗与运行环境
+### 1.1 声明脚本行为（`@bis-*`）
 
-脚本最前面（第一行代码之前）可以用 `//` 注释声明三件事，写在代码中间不生效：
+脚本最前面（第一行代码之前）可以用 `//` 注释声明脚本的运行条件、确认交互与执行控制，写在代码中间不生效；同一声明重复出现时后者覆盖前者（`@bis-confirm` 与 `@bis-confirm-danger` 互相覆盖）：
 
 | 声明 | 作用 | 取值 |
 | --- | --- | --- |
 | `// @bis-output <策略>` | 覆盖插件设置里的「JavaScript 输出弹窗」 | `always` / `output` / `console` / `warn` / `error` / `never` |
 | `// @bis-frontends <列表>` | 允许运行的前端 | `all`、`desktop`、`desktop-window`、`mobile`、`browser-desktop`、`browser-mobile` |
 | `// @bis-backends <列表>` | 允许运行的后端 | `all`、`windows`、`linux`、`darwin`、`docker`、`android`、`ios`、`harmony` |
+| `// @bis-min-version <版本>` | 最低思源版本（含） | SemVer，如 `3.8.6`、`3.9.0-alpha.1`（允许前导 `v`） |
+| `// @bis-max-version <版本>` | 最高思源版本（含） | SemVer |
+| `// @bis-min-plugin-version <版本>` | 最低本插件版本（含） | SemVer，如 `0.5.0` |
+| `// @bis-max-plugin-version <版本>` | 最高本插件版本（含） | SemVer |
+| `// @bis-readonly <模式>` | 是否允许在只读模式或锁定文档下运行 | `allow`（默认）/ `deny` |
+| `// @bis-context <模式>` | 要求的执行上下文 | `any`（默认）/ `doc`（需有当前文档）/ `block`（需为按钮块上下文） |
+| `// @bis-plugins <列表>` | 依赖的已启用思源插件名（须全部加载） | 逗号或空格分隔的插件名，如 `sy-foo, sy-bar` |
+| `// @bis-confirm [文案]` | 执行前弹出确认对话框 | 可选纯文本提示；留空使用默认提示 |
+| `// @bis-confirm-danger [文案]` | 执行前弹出危险操作确认框（红色确认按钮） | 可选纯文本提示；留空使用默认提示 |
+| `// @bis-lock [粒度]` | 防止上次未结束时重复触发 | `none`（默认）/ `self`（省略参数时默认）/ `global` |
+| `// @bis-cooldown <时长>` | 同一按钮的冷却间隔 | 正时长，支持 `ms` / `s` / `m`（省略单位按 `ms`），如 `500ms`、`2s`、`1m` |
+| `// @bis-timeout <时长>` | 异步执行超时时间 | 同 `@bis-cooldown` |
 
-多个值用逗号或空格分隔。不声明时输出策略跟随插件设置，前端与后端都按 `all` 处理；声明里写了 `all`
-也表示不限制。当前环境不在声明的列表里时，按钮只弹一条 Toast，不执行任何代码，也不弹结果弹窗。
-取值与思源集市包的 `frontends` / `backends` 一致。
+规则与限制：
+
+- 列表类声明（`@bis-frontends`、`@bis-backends`、`@bis-plugins`）用逗号或空格分隔；不声明或写了 `all` 表示不限制。`@bis-frontends` / `@bis-backends` 与思源集市包同名字段一致。
+- **门禁类声明**（`@bis-frontends`、`@bis-backends`、`@bis-min/max-version`、`@bis-min/max-plugin-version`、`@bis-readonly`、`@bis-context`、`@bis-plugins`）不满足时只弹 Toast、不执行代码也不弹结果弹窗；取值非法时按「拒绝执行」兜底。
+- **策略类声明**（`@bis-output`、`@bis-lock`、`@bis-cooldown`、`@bis-timeout`）取值非法时记录警告并回落默认行为。
+- 校验顺序：环境 → 版本 → 上下文 → 只读 → 依赖插件 → 冷却 → 防重入锁 → 二次确认 → 执行。用户在确认框里取消时，不记录冷却时间并立即释放锁。
+- `@bis-timeout` 超时会报错并按 `@bis-output` 策略展示，同时释放锁与恢复 `console` 捕获；受 JavaScript 单线程限制，它只能中止对异步 Promise 的等待，无法强行打断同步死循环。
 
 ```javascript
 // @bis-output error
 // @bis-frontends desktop, mobile
 // @bis-backends windows, linux, darwin
+// @bis-min-version 3.8.6
+// @bis-min-plugin-version 0.5.0
+// @bis-readonly deny
+// @bis-context doc
+// @bis-confirm-danger 确认要对当前文档执行批处理吗？
+// @bis-lock self
+// @bis-cooldown 2s
+// @bis-timeout 15s
 return 1 + 1;
 ```
 
