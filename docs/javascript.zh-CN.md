@@ -1,54 +1,105 @@
 # 按钮块的 JavaScript 操作
 
-按钮块运行一段 JavaScript，脚本在思源前端页面里执行，能调用思源开放给插件（petal）的全部接口。
-第 1 节说明它怎么执行，**第 2 节是注入接口的完整清单**，第 3 节包含少量完整示例。
+按钮可以在思源前端页面里运行一段 JavaScript，并调用思源开放给插件（`petal`）的全部接口。编写、修改或排查任何内联脚本（`script`）与脚本文件（`file`）操作前，请先阅读本文。
+
+## 目录
+
+- **1. 脚本是怎么执行的** — 执行生命周期与点击上下文
+  - **1.1** 内联脚本、`file` 操作与工作空间路径
+  - **1.2** 选择输出通道（结果弹窗、Toast、自建窗口）
+  - **1.3** 声明脚本行为（`@bis-*` 顶部注释）
+- **2. 注入接口清单** — 内核 HTTP、弹窗与选择器、页签布局、侧栏、编辑器、平台、点击上下文、`plugin.*`
+- **3. 示例** — 可直接运行的脚本片段（3.1–3.7）
+- **4. 注意事项与检查清单** — 幂等性、安全、存储、移动端与远端限制
 
 ---
 
 ## 1. 脚本是怎么执行的
 
-- **触发时机**：点击按钮时执行。
-- **代码从哪来**：直接写在按钮里，或让按钮操作指向「JavaScript 文件」（本地 `.js` 文件，或 http(s) 地址）；
-  本地文件放在 `data/assets/`（资源目录）或插件的 `data/storage/petal/button-in-siyuan/scripts/` 下，
-  路径统一写成**从工作空间根开始的完整相对路径**。后者每次点击都重新读文件，改文件就等于改按钮行为。
-- **async 包装**：整段代码被包进 async 函数，可以直接 `await`，也可以用 `return` 结束。
-- **输出**：`return` 的值、`console.log / info / debug / warn / error / table / dir` 的输出和抛出的错误都显示在结果弹窗里，
-  弹窗可一键复制纯文本，console 输出同时由插件原样转交思源控制台（`console.debug` 只在插件设置里打开「调试模式」后才有输出）；
-  三者都没有时**不弹窗**（静默执行）。弹窗时机见第 4 节。另外还有两条通道 ——
-  Toast（`showMessage`，见 2.2）和自己建的窗口（见 3.7）—— 一个按钮该用哪条是逐按钮的决定：结果弹窗用来
-  一次看全，Toast 适合长期留在笔记里的按钮，窗口用于点击后还得先问点什么的情况。
-- **每次都重新执行**：脚本不保存状态，要记住东西用 `plugin.saveData()` 或写进笔记。
-- **调用内核接口**：`const response = await fetchPost("/api/…", {…})`，响应的 `code` 为 `0` 才算成功。
+- **触发时机**：每次点击按钮都重新执行，内存状态不会在两次点击间保留；需要持久化数据时使用 `plugin.saveData()`（§2.10、§3.4）或写入笔记。
+- **async 包装**：整段代码被包进 `async` 函数，可以直接使用顶层 `await`，也可以用 `return` 结束执行。
+- **点击上下文**：文档按钮块会注入自身的 `blockID` 和所在编辑器 `protyle`。顶栏快捷操作与侧边栏按钮没有块上下文（`blockID` 为 `""`，`protyle` 为 `undefined`），需要当前文档时改用 `getActiveEditor()`。经由「按钮块链接」（`buttonLink`）转发执行时，脚本沿用被点击源按钮的 `blockID` 与 `protyle`。
+- **调用内核接口**：`const response = await fetchPost("/api/…", {…})`，响应的 `response.code === 0` 才算成功。
 
-### 1.1 声明脚本行为（`@bis-*`）
+### 1.1 内联脚本、`file` 操作与工作空间路径
 
-脚本最前面（第一行代码之前）可以用 `//` 注释声明脚本的运行条件、确认交互与执行控制，写在代码中间不生效；同一声明重复出现时后者覆盖前者（`@bis-confirm` 与 `@bis-confirm-danger` 互相覆盖）：
+按代码篇幅与复用需求选择操作类型：
+- `{"type":"script","script":"…"}` — 直接存在按钮 JSON 里的内联代码，适合十几行以内的短脚本。
+- `{"type":"file","file":"…"}` — 指向本地工作空间 `.js` 文件（或 `http(s)` 地址），每次点击都会重新读取，改文件即生效，适合多行或复用的脚本。
+
+本地 `.js` 文件只允许放在**以下两个工作空间目录**里，且按钮的 `file` 字段必须写成**从工作空间根开始的完整相对路径**（与 `file` 工具、`/api/file/*` 口径一致）：
+
+| 目录 | `file` 示例 | 适用场景 |
+| --- | --- | --- |
+| 资源目录 | `data/assets/my-script.js` | 作为思源资源索引并跟随资源同步。插件会自动维护块属性 `custom-data-assets-button-in-siyuan`（值写成内核资源扫描器识别的 `assets/my-script.js`），避免「清理未引用资源」误删，不要手动移除该属性。 |
+| 插件 `scripts/` | `data/storage/petal/button-in-siyuan/scripts/my-script.js` | 不占用用户资源目录，但仍位于 `data/` 下、随工作空间同步。不算作资源，因此没有资源引用属性。 |
+
+路径与文件规则：
+- **不要再写短路径 `assets/…`**：旧按钮里的 `assets/my-script.js` 读取时会自动补全为 `data/assets/my-script.js`，但若把 `assets/my-script.js` 直接写给 `/api/file/putFile`，会在工作空间根目录建出一个多余的 `assets/` 目录，思源既不索引也不同步，按钮同样找不到它。脚本文件找不到时优先检查开头的 `data/`。
+- **文件名限制**：必须以 `.js` 结尾，不能以 `.` 开头，不能包含 `..` 或 `/ \ : * ? " < > | ~ [ ] ( ) ! \` & { } = # % $ ; '`，且 UTF-8 字节长度不超过 180 字节。
+- **远程 `http(s)` 地址**：每次点击都会重新下载（`cache: "no-store"`）。优先使用本地文件——远端内容可能被悄然修改，而脚本拥有读写当前工作空间笔记的完整权限。
+
+### 1.2 选择输出通道
+
+按钮会被反复点击，应按每个按钮的用途明确决定点击后向用户展示什么。三条通道各有分工、不能混用：
+
+| 通道 | 用户看到什么 | 适用场景 |
+| --- | --- | --- |
+| `return <value>` 与 `console.log / info / debug / warn / error / table / dir` | 一个结果弹窗，汇总全部 console 输出、返回值与抛出的错误，支持一键复制纯文本；console 输出同时原样转交思源控制台（`console.debug` 仅在插件设置打开「调试模式」时输出）。 | 编写或调试脚本阶段，或输出结果较长需要复制。 |
+| `showMessage(text, timeout?, type?, id?)` | 思源原生 Toast，自动消失（§2.2）。 | 长期留在笔记里的按钮，每次点击只需简短确认，无需手动关窗。 |
+| `new Dialog({…})` | 自己构建的交互窗口（§3.7）。 | 点击后必须先向用户询问输入、选项或确认表单才能继续。 |
+
+在默认 `@bis-output output` 策略下，只有产生 console 输出、返回非 `undefined` 值或抛出错误时才会弹出结果窗口，否则静默完成。Toast 与自建窗口不受 `@bis-output` 或插件输出弹窗设置影响。
+
+```javascript
+// 长期使用的按钮：每次点击弹一条 Toast，无需手动关闭结果窗口。
+showMessage("已完成");
+
+// 调试或需要复制长输出时，改用 console / return：
+// console.log("已完成");
+// return "已完成";
+```
+
+### 1.3 声明脚本行为（`@bis-*`）
+
+脚本最前面（第一行代码之前）可以用 `//` 注释声明运行门禁、二次确认、并发控制与输出策略。写在代码中间不生效；同一声明重复出现时后者覆盖前者（`@bis-confirm` 与 `@bis-confirm-danger` 互相覆盖）：
 
 | 声明 | 作用 | 取值 |
 | --- | --- | --- |
-| `// @bis-output <策略>` | 覆盖插件设置里的「JavaScript 输出弹窗」 | `always` / `output` / `console` / `warn` / `error` / `never` |
+| `// @bis-output <策略>` | 覆盖插件设置里的「JavaScript 输出弹窗」（策略见下表） | `always` / `output` / `console` / `warn` / `error` / `never` |
 | `// @bis-frontends <列表>` | 允许运行的前端 | `all`、`desktop`、`desktop-window`、`mobile`、`browser-desktop`、`browser-mobile` |
 | `// @bis-backends <列表>` | 允许运行的后端 | `all`、`windows`、`linux`、`darwin`、`docker`、`android`、`ios`、`harmony` |
-| `// @bis-min-version <版本>` | 最低思源版本（含） | SemVer，如 `3.8.6`、`3.9.0-alpha.1`（允许前导 `v`） |
-| `// @bis-max-version <版本>` | 最高思源版本（含） | SemVer |
-| `// @bis-min-plugin-version <版本>` | 最低本插件版本（含） | SemVer，如 `0.5.0` |
-| `// @bis-max-plugin-version <版本>` | 最高本插件版本（含） | SemVer |
+| `// @bis-min-version <版本>` | 最低思源内核版本（含） | SemVer，如 `3.8.6`、`3.9.0-alpha.1`（允许前导 `v`） |
+| `// @bis-max-version <版本>` | 最高思源内核版本（含） | SemVer |
+| `// @bis-min-plugin-version <版本>` | 最低 `button-in-siyuan` 插件版本（含） | SemVer，如 `0.5.0` |
+| `// @bis-max-plugin-version <版本>` | 最高 `button-in-siyuan` 插件版本（含） | SemVer |
 | `// @bis-readonly <模式>` | 是否允许在只读模式或锁定文档下运行 | `allow`（默认）/ `deny` |
 | `// @bis-context <模式>` | 要求的执行上下文 | `any`（默认）/ `doc`（需有当前文档）/ `block`（需为按钮块上下文） |
 | `// @bis-plugins <列表>` | 依赖的已启用思源插件名（须全部加载） | 逗号或空格分隔的插件名，如 `sy-foo, sy-bar` |
 | `// @bis-confirm [文案]` | 执行前弹出确认对话框 | 可选纯文本提示；留空使用默认提示 |
 | `// @bis-confirm-danger [文案]` | 执行前弹出危险操作确认框（红色确认按钮） | 可选纯文本提示；留空使用默认提示 |
 | `// @bis-lock [粒度]` | 防止上次未结束时重复触发 | `none`（默认）/ `self`（省略参数时默认）/ `global` |
-| `// @bis-cooldown <时长>` | 同一按钮的冷却间隔 | 正时长，支持 `ms` / `s` / `m`（省略单位按 `ms`），如 `500ms`、`2s`、`1m` |
+| `// @bis-cooldown <时长>` | 同一按钮/脚本的冷却间隔 | 正时长，支持 `ms` / `s` / `m`（省略单位按 `ms`），如 `500ms`、`2s`、`1m` |
 | `// @bis-timeout <时长>` | 异步执行超时时间 | 同 `@bis-cooldown` |
 
 规则与限制：
 
 - 列表类声明（`@bis-frontends`、`@bis-backends`、`@bis-plugins`）用逗号或空格分隔；不声明或写了 `all` 表示不限制。`@bis-frontends` / `@bis-backends` 与思源集市包同名字段一致。
-- **门禁类声明**（`@bis-frontends`、`@bis-backends`、`@bis-min/max-version`、`@bis-min/max-plugin-version`、`@bis-readonly`、`@bis-context`、`@bis-plugins`）不满足时只弹 Toast、不执行代码也不弹结果弹窗；取值非法时按「拒绝执行」兜底。
-- **策略类声明**（`@bis-output`、`@bis-lock`、`@bis-cooldown`、`@bis-timeout`）取值非法时记录警告并回落默认行为。
-- 校验顺序：环境 → 版本 → 上下文 → 只读 → 依赖插件 → 冷却 → 防重入锁 → 二次确认 → 执行。用户在确认框里取消时，不记录冷却时间并立即释放锁。
-- `@bis-timeout` 超时会报错并按 `@bis-output` 策略展示，同时释放锁与恢复 `console` 捕获；受 JavaScript 单线程限制，它只能中止对异步 Promise 的等待，无法强行打断同步死循环。
+- **门禁类声明**（`@bis-frontends`、`@bis-backends`、`@bis-min/max-version`、`@bis-min/max-plugin-version`、`@bis-readonly`、`@bis-context`、`@bis-plugins`）取值非法时一律按**拒绝执行**兜底（fail-closed）：不满足或非法时不执行代码、不弹结果弹窗，仅以 Toast 提示用户。
+- **策略类声明**（`@bis-output`、`@bis-lock`、`@bis-cooldown`、`@bis-timeout`）取值非法时忽略并回落默认行为。
+- **校验顺序**：环境 → 版本 → 上下文 → 只读 → 依赖插件 → 冷却 → 防重入锁 → 二次确认 → 执行。用户在确认框里取消时，立即释放锁且不记录冷却时间。
+- **`@bis-timeout`** 超时会抛出超时错误（按 `@bis-output` 策略展示），同时释放锁并恢复 `console` 捕获。受 JavaScript 单线程限制，它只能中止对异步 Promise 的等待，无法打断同步死循环。
+
+`@bis-output` 输出策略：
+
+| 策略 | 弹出结果窗口的条件 |
+| --- | --- |
+| `always` | 每次执行都弹出 |
+| `output`（默认） | 产生 console 输出、返回值或抛出错误 |
+| `console` | 仅在产生 console 输出时弹出；单独抛出错误**不会**弹出 |
+| `warn` | 产生 console `warn` / `error` 输出，或抛出错误 |
+| `error` | 产生 console `error` 输出，或抛出错误 |
+| `never` | 从不弹出 |
 
 ```javascript
 // @bis-output error
@@ -82,18 +133,15 @@ return 1 + 1;
 | 端点的路径、参数与返回体 | `https://gcore.jsdelivr.net/gh/siyuan-note/siyuan@{{siyuan-ref}}/docs/API.zh-CN.md` |
 | 某条路由是否存在、用什么方法、挂了哪些中间件 | `https://gcore.jsdelivr.net/gh/siyuan-note/siyuan@{{siyuan-ref}}/kernel/api/router.go` |
 
-jsdelivr CDN连不上或取不到文件时，改用 GitHub 原文件地址：`https://raw.githubusercontent.com/siyuan-note/siyuan/{{siyuan-ref}}/`，路径其余部分不变。
-
-用 `http_request` 工具取：`action` 是 HTTP 方法、`url` 是地址，单纯读取就是
-`http_request(action: "get", url: "…")`。
+jsdelivr CDN 连不上或取不到文件时，改用 GitHub 原文件地址：`https://raw.githubusercontent.com/siyuan-note/siyuan/{{siyuan-ref}}/`，路径其余部分不变。读取时可使用 `web_fetch` 或 `http_request(action: "get", url: "…")`。
 
 | 名字 | 签名 | 说明 |
 | --- | --- | --- |
-| `fetchPost` | `fetchPost(url, data?, cb?, headers?)` | 不传 `cb` 时可 `await` 到内核响应，传了就按思源原本的回调方式走 |
-| `fetchSyncPost` | `fetchSyncPost(url, data?, headers?)` | 同步 XHR，直接返回内核响应 |
+| `fetchPost` | `fetchPost(url, data?, cb?, headers?)` | 不传 `cb` 时可 `await` 到内核响应；传了则按思源回调方式执行（仅在 `code >= 0` 时调用 `cb`） |
+| `fetchSyncPost` | `fetchSyncPost(url, data?, headers?)` | 同步 XHR 的 POST，仍返回 Promise，按 `await` 使用即可 |
 | `fetchGet` | `fetchGet(url, cb?)` | GET，不传 `cb` 时同样可 `await` |
 
-响应是 `{code, msg, data}`，`code` 为 `0` 才算成功。
+响应格式为 `{code, msg, data}`，`code === 0` 才算成功。
 
 ### 2.2 提示、确认与对话框
 
@@ -118,7 +166,7 @@ jsdelivr CDN连不上或取不到文件时，改用 GitHub 原文件地址：`ht
 
 | 名字 | 签名 | 说明 |
 | --- | --- | --- |
-| `openTab` | `openTab({app, doc?, asset?, pdf?, search?, card?, custom?, position?, …})` | 打开文档 / 资源 / PDF / 搜索 / 卡片 / 自定义页签 |
+| `openTab` | `openTab({app, doc?, asset?, pdf?, search?, card?, custom?, position?, …})` | 打开文档 / 资源 / PDF / 搜索 / 卡片 / 自定义页签；移动端不生效（改用 `openMobileFileById`） |
 | `openWindow` | `openWindow({doc?, width?, height?, alwaysOnTop?, …})` | 桌面端新开窗口；移动端不生效 |
 | `openMobileFileById` | `openMobileFileById(app, id, action?)` | 移动端按块 ID 打开文档 |
 | `getActiveEditor` | `getActiveEditor(wndActive?)` | 当前编辑器实例 |
@@ -163,14 +211,14 @@ jsdelivr CDN连不上或取不到文件时，改用 GitHub 原文件地址：`ht
 | `exitSiYuan` | `exitSiYuan(setCurrentWorkspace?)` | 退出思源；`setCurrentWorkspace` 默认 `true`，表示记住当前工作区 |
 | `lockScreen` | `lockScreen()` | 锁屏；只读模式与发布服务下不生效 |
 
-两项都不可撤销，调用前先 `confirm`，示例见 3.6。
+两项都不可撤销，只在明确需要时使用，且调用前先 `confirm`（示例见 §3.6）。
 
 ### 2.8 宿主的对象、类与常量
 
 | 名字 | 说明 |
 | --- | --- |
 | `app` | 思源应用对象；`openTab`、`openSetting` 等接口需要它 |
-| `plugin` | 本插件实例，见 2.10 |
+| `plugin` | 本插件实例，见 §2.10 |
 | `siyuan` | `window.siyuan`：配置、笔记本列表、当前语言 |
 | `Lute` | Lute 解析器 |
 | `Constants` | 思源常量表（扩展名、通道名等） |
@@ -181,25 +229,24 @@ jsdelivr CDN连不上或取不到文件时，改用 GitHub 原文件地址：`ht
 
 | 名字 | 说明 |
 | --- | --- |
-| `protyle` | 当前按钮块所在的编辑器实例，取不到时为 `undefined` |
-| `blockID` | 当前按钮块自己的块 ID；顶栏快捷操作没有块上下文，这里是空串 |
+| `protyle` | 当前按钮块所在的编辑器实例；顶栏快捷操作、侧边栏按钮或取不到时为 `undefined`。通过 `buttonLink` 转发时来自被点击的源按钮。 |
+| `blockID` | 当前按钮块自己的块 ID；顶栏快捷操作与侧边栏按钮没有块上下文，此处为空串 `""`。通过 `buttonLink` 转发时来自被点击的源按钮。 |
 | `isMobile` | 是否移动端 |
 | `i18n` | 本插件的文案（例如 `i18n.copied`） |
 
 ### 2.10 插件实例上还能用的
 
 - **存储**：`plugin.saveData` / `loadData` / `removeData`，落在
-  `/data/storage/petal/button-in-siyuan/storage/`（issue #25 起；旧版本直接放在插件目录根，读取时会自动
-  迁移过来）；名字可带子目录，但不能用 `..` 穿越出去。
-- **密钥与变量**：`plugin.getSecret(name)` / `plugin.getVariable(name)`，见 3.5。
+  `data/storage/petal/button-in-siyuan/storage/`（旧版本直接放在插件目录根，读取时会自动迁移）；名字可带子目录，但不能用 `..` 穿越出去。务必存成对象而不是裸值（§3.4）。
+- **密钥与变量**：`plugin.getSecret(name)` / `plugin.getVariable(name)`，见 §3.5。
 - **设置与身份**：`plugin.openSetting()`、`plugin.name` / `displayName` / `i18n` / `app`。
 - **事件**：`plugin.eventBus.on / once / off / emit(...)`。
 - **查询**：`plugin.models` / `docks` / `commands` / `getOpenedTab()`。
-- **注册接口**（`addTab` / `addDock` / `addCommand` / `addTopBar` 等）：注册的 UI 要等插件卸载才消失，按钮脚本别调用。
+- **不要调用注册接口**（`addTab` / `addDock` / `addCommand` / `addTopBar` 等）：注册的 UI 要等插件卸载才消失，每次点击都会重复注册。
 
 ## 3. 示例
 
-下面几段都可以直接粘贴到「编辑按钮块 → 按钮操作 → JavaScript」里。
+下面几段都可以直接粘贴到「编辑按钮块 → 按钮操作 → JavaScript」里，或写入 `file` 操作指向的 `.js` 文件。
 
 ### 3.1 最小示例：返回值 + console
 
@@ -281,9 +328,8 @@ return "等待确认";
 
 ### 3.7 自建窗口
 
-Toast 带不了问题，结果弹窗也不是输入框：点击后要做的不止是提示一句时，就用思源自己的类把窗口建出来。
-`new Dialog({…})` 返回的对象上 `element` 就是窗口的 DOM，用 `dialog.destroy()` 关掉；给自己的节点加
-`data-bis` 属性，取节点时就不会撞上思源自己的 `data-type` 派发键。
+点击后需要先获取用户输入时，用 `new Dialog({…})` 自建窗口；用 `dialog.destroy()` 关闭，并给自己的节点加上
+`data-bis` 属性，避免与思源自身的 `data-type` 事件派发键冲突。
 
 ```javascript
 const dialog = new Dialog({
@@ -329,22 +375,17 @@ field("confirm").addEventListener("click", async () => {
 });
 ```
 
-点击处理函数在用户作答之前就返回了：这时脚本的「结果」是这个窗口本身，而不是某个值。这也是唯一一种
-「每次点击都该在屏幕上留点东西」的按钮 —— 插件设置里的「JavaScript 输出弹窗」管不到它。
+点击处理函数在用户作答之前就返回了：此时窗口本身就是本次点击的「结果」，`@bis-output` 与插件设置里的「JavaScript 输出弹窗」都不会影响自建窗口。
 
-## 4. 注意事项
+## 4. 注意事项与检查清单
 
-- **写操作要幂等**：按钮每次点击都执行，追加、新建之类最好带时间戳或先判断。
-- **`exitSiYuan` / `lockScreen` 不可逆**：调用前先 `confirm`；只读与发布服务下 `lockScreen` 不生效。
-- **弹窗策略**：插件设置里的「JavaScript 输出弹窗」默认 `有输出时显示`，可改成总是 / 仅 console / 警告 / 错误 /
-  从不；它只决定弹不弹窗，不影响脚本是否执行。
-- **`fetchPost` 的两种写法**：`await fetchPost(url, data)` 拿响应；`fetchPost(url, data, cb)` 走回调，
-  回调只在 `code >= 0` 时被调用。
-- **只读状态**：发布服务与只读文档里写接口会被拒（`code` 非 0）；可先看 `window.siyuan.config.readonly`。
-- **跨域**：桌面端连本地内核时可直接 `fetch("https://…")`；连远程内核时受同源限制。
-- **移动端**：`openTab`、`openWindow` 是空实现，`getActiveTab` / `getAllModels` / `getAllTabs` 与 §2.4 的
-  停靠栏接口不可用。
-- **插件存储**：`plugin.loadData` 可能拿到字符串而不是对象，见 3.4。
-- **破坏性接口**：`/api/block/deleteBlock`、`/api/filetree/removeDoc` 之类点错无法撤销。
-- **调试**：`console` 输出会由插件原样转交到思源控制台，同时仍显示在结果弹窗里；`console.debug` 只在插件
-  设置里打开「调试模式」后才有输出。要在开发者工具里停下来就加 `debugger`。
+- **写操作要幂等**：脚本在每次点击时都会执行，追加、新建类逻辑应先检查或附带时间戳；会创建或删除笔记的脚本，提前提醒用户备份。
+- **破坏性与不可逆接口**：`/api/block/deleteBlock`、`/api/filetree/removeDoc` 无法撤销，请配合 `@bis-confirm-danger` 或 `confirm(...)`；`exitSiYuan()` 与 `lockScreen()` 仅在明确要求时使用并务必先 `confirm(...)`（只读与发布服务下 `lockScreen` 不生效）。
+- **输出通道卫生**：按按钮用途选择结果弹窗、`showMessage` 或 `new Dialog`（§1.2），不要在只需 Toast 的长期按钮里残留调试用的 `console.log` 或 `return`。注意 `@bis-output console` 与 `never`（以及对应的插件设置）在脚本抛错时也不会弹出结果窗口。
+- **脚本文件核对**：`file` 操作应确认路径以 `data/assets/` 或 `data/storage/petal/button-in-siyuan/scripts/`（或 `https://`）开头、以 `.js` 结尾且实际可读。
+- **插件存储**：调用 `plugin.saveData(...)` 时务必传对象（如 `{count: n}`），不要存裸数字或字符串——存储文件没有扩展名，裸值经 `plugin.loadData` 读回时会变成字符串（§3.4）。
+- **`fetchPost` 的两种写法**：`await fetchPost(url, data)` 总是解析为 `{code, msg, data}`；回调写法 `fetchPost(url, data, cb)` 仅在 `code >= 0` 时调用 `cb`。
+- **只读与锁定状态**：发布服务、全局只读与锁定文档下写接口会返回非 `0` 的 `code`；可声明 `// @bis-readonly deny` 或先检查 `window.siyuan.config.readonly`。
+- **跨域**：桌面端连本地内核时可直接 `fetch("https://…")`；连远程内核时受浏览器同源策略限制。
+- **移动端差异**：`openTab`、`openWindow` 是空实现，`getActiveTab` / `getAllModels` / `getAllTabs` 为 `undefined`，§2.4 的停靠栏接口返回 `false`。
+- **调试**：所有 `console` 输出都会同时原样转交到思源控制台并记录到结果弹窗（`console.debug` 仅在插件设置打开「调试模式」后输出）；需要在开发者工具中断点调试时加入 `debugger`。

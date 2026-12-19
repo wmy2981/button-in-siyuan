@@ -1,34 +1,87 @@
 # JavaScript actions in button blocks
 
-A button block runs a piece of JavaScript in the SiYuan frontend page, and it can call every API SiYuan exposes
-to plugins (petal). Section 1 explains how it runs, **section 2 is the complete list of injected APIs**, and
-section 3 contains a few full examples.
+A button can run JavaScript in the SiYuan frontend page with access to every API SiYuan exposes to plugins
+(`petal`). Read this reference before creating, editing, or debugging any `script` or `file` button action.
+
+## Contents
+
+- **1. How a script runs** — execution lifecycle and click context
+  - **1.1** Inline `script` vs. `file` actions and workspace paths
+  - **1.2** Choosing an output channel (result window, toast, custom dialog)
+  - **1.3** Declaring script behaviour (`@bis-*` header comments)
+- **2. The injected APIs** — kernel HTTP, UI dialogs/pickers, tabs/layout, docks, editor, platform, click context, `plugin.*`
+- **3. Examples** — runnable snippets (3.1–3.7)
+- **4. Caveats and verification** — idempotency, safety, storage, mobile/remote limits
 
 ---
 
 ## 1. How a script runs
 
-- **When**: on every click of the button.
-- **Where the code comes from**: written inline in the button, or the button's action points at a "JavaScript
-  file" (a local `.js` file, or an http(s) URL). Local files live under `data/assets/` (the asset directory) or
-  under the plugin's `data/storage/petal/button-in-siyuan/scripts/` directory, and their paths are always
-  written from the workspace root. The latter re-reads the file on every click, so editing the file changes the
-  button's behaviour.
-- **async wrapper**: the whole script is wrapped in an async function, so `await` works and `return` ends it.
-- **Output**: the `return` value, whatever `console.log / info / debug / warn / error / table / dir` writes, and
-  any thrown error appear in one result window, whose text can be copied as plain text. With none of the three,
-  **no window opens** (a silent run); `@bis-output` (1.1) decides when it opens. Two other channels exist — a
-  toast (`showMessage`, 2.2) and a window you build yourself (3.7) — and which one a button should use is a
-  decision per button: the result window is for seeing everything, a toast for a button that stays on the note,
-  a window when the click has to ask something first.
-- **Fresh on every click**: the script keeps no state; use `plugin.saveData()` or write into a note when you need
-  to remember something.
-- **Calling the kernel**: `const response = await fetchPost("/api/…", {…})`; `code === 0` means success.
+- **When**: runs fresh on every click of the button. No in-memory state persists between clicks — use
+  `plugin.saveData()` (§2.10, §3.4) or write into a note to store state.
+- **Async wrapper**: the entire script is wrapped in an `async` function, so top-level `await` works and `return`
+  ends execution.
+- **Click context**: document button blocks receive their own `blockID` and enclosing `protyle`. Top bar quick
+  actions and sidebar buttons have no block context (`blockID` is `""`, `protyle` is `undefined`) — use
+  `getActiveEditor()` when they need the open document. When invoked via a `buttonLink`, the script inherits the
+  clicked source button's `blockID` and `protyle`.
+- **Kernel calls**: `const response = await fetchPost("/api/…", {…})`; `response.code === 0` means success.
 
-### 1.1 Declaring script behaviour (`@bis-*`)
+### 1.1 Inline `script` vs. `file` actions and workspace paths
+
+Choose the action type by script size and reuse:
+- `{"type":"script","script":"…"}` — inline code stored inside the button JSON. Best for short snippets (~a dozen
+  lines max).
+- `{"type":"file","file":"…"}` — points to a local workspace `.js` file (or an `http(s)` URL) that is re-read on
+  every click, so editing the file immediately updates the button's behaviour. Best for multi-line or shared
+  scripts.
+
+Local `.js` files are allowed in **exactly two workspace directories**, and `action.file` must always use the
+**full path from the workspace root** (the same path form used by the `file` tool and `/api/file/*`):
+
+| Directory | Example `action.file` value | Why choose it |
+| --- | --- | --- |
+| Asset directory | `data/assets/my-script.js` | Indexed as a SiYuan asset and follows asset sync. The plugin maintains the block attribute `custom-data-assets-button-in-siyuan` (holding `assets/my-script.js`, the prefix the kernel's asset scanner recognizes) so "clean unreferenced assets" keeps the file — do not remove that attribute. |
+| Plugin `scripts/` | `data/storage/petal/button-in-siyuan/scripts/my-script.js` | Keeps the user's asset directory uncluttered while still living under `data/` so it syncs with the workspace. Not treated as an asset (no reference attribute). |
+
+Path and file rules:
+- **Never write short `assets/…` paths**: legacy buttons with `assets/my-script.js` are normalized to
+  `data/assets/my-script.js` when read, but writing `assets/my-script.js` via `/api/file/putFile` creates a stray
+  `<workspace>/assets/` directory that SiYuan neither indexes nor syncs and the button cannot find. If a script
+  file cannot be found, verify the leading `data/` first.
+- **File names**: must end in `.js`, cannot start with `.`, cannot contain `..` or
+  `/ \ : * ? " < > | ~ [ ] ( ) ! \` & { } = # % $ ; '`, and must be at most 180 UTF-8 bytes.
+- **Remote `http(s)` URLs**: re-downloaded on every click (`cache: "no-store"`). Prefer a local file — remote code
+  can change unnoticed and runs with full read/write access to the user's workspace.
+
+### 1.2 Choosing an output channel
+
+A button is clicked repeatedly, so decide deliberately *per button* what each click should show. Three channels
+exist and are not interchangeable:
+
+| Channel | What the user sees | Reach for it when |
+| --- | --- | --- |
+| `return <value>` and `console.log / info / debug / warn / error / table / dir` | One result window holding every console line, the return value, and any thrown error as copyable plain text. Console lines are also forwarded to SiYuan's console (`console.debug` only when debug mode is on). | Developing or debugging a script, or when the output is long and needs to be copied. |
+| `showMessage(text, timeout?, type?, id?)` | SiYuan's native auto-dismiss toast (§2.2). | A permanent button that only needs brief per-click confirmation with no window to close. |
+| `new Dialog({…})` | A custom interactive window (§3.7). | The click needs user input, confirmation fields, or a choice before acting. |
+
+With the default `@bis-output output` mode, the result window opens **only** when the script writes console
+output, returns a non-`undefined` value, or throws — otherwise the run is silent. Toasts and custom dialogs are
+unaffected by `@bis-output`. When reporting back to the user, state which channel you chose.
+
+```javascript
+// Permanent button: brief toast per click, no result window to dismiss.
+showMessage("Done");
+
+// While developing or when copyable output is needed, use console / return instead:
+// console.log("Done");
+// return "Done";
+```
+
+### 1.3 Declaring script behaviour (`@bis-*`)
 
 At the very top of a script (before the first line of code), `//` comments can declare guards, confirmation,
-concurrency controls and output strategy. Declarations after the first code line are ignored; repeating a
+concurrency controls, and output strategy. Declarations after the first code line are ignored; repeating a
 declaration overrides the earlier one (`@bis-confirm` and `@bis-confirm-danger` override each other):
 
 | Declaration | Effect | Values |
@@ -55,26 +108,26 @@ Rules and limits:
   `@bis-frontends` / `@bis-backends` or writing `all` means unrestricted; their values match SiYuan's marketplace
   fields.
 - **Guard declarations** (`@bis-frontends`, `@bis-backends`, `@bis-min/max-version`, `@bis-min/max-plugin-version`,
-  `@bis-readonly`, `@bis-context`, `@bis-plugins`) fail closed on invalid values: when a guard is not met or invalid,
-  no code runs, no result window opens, and the user is told with a toast.
+  `@bis-readonly`, `@bis-context`, `@bis-plugins`) **fail closed** on invalid values: when a guard is not met or
+  invalid, no code runs, no result window opens, and the user is notified with a toast.
 - **Policy declarations** (`@bis-output`, `@bis-lock`, `@bis-cooldown`, `@bis-timeout`) ignore invalid values and
   fall back to their defaults.
-- Evaluation order: environment → versions → context → read-only → required plugins → cooldown → lock →
+- **Evaluation order**: environment → versions → context → read-only → required plugins → cooldown → lock →
   confirmation → execution. Cancelling confirmation releases the lock immediately and does not start cooldown.
-- `@bis-timeout` rejects with a timeout error (reported according to `@bis-output`), releases the lock and restores
-  console capture. Because JavaScript is single-threaded, it only stops awaiting an async promise and cannot
-  interrupt a synchronous infinite loop.
+- **`@bis-timeout`** rejects with a timeout error (reported according to `@bis-output`), releases the lock, and
+  restores console capture. Because JavaScript is single-threaded, it only stops awaiting an async promise and
+  cannot interrupt a synchronous infinite loop.
 
-The output modes, and what the default `output` means:
+`@bis-output` modes:
 
-| Mode | The result window opens when |
+| Mode | Result window opens when |
 | --- | --- |
-| `always` | on every run |
-| `output` (default) | the script writes console output, returns a value, or throws |
-| `console` | the script writes console output; a thrown error alone does **not** open it |
-| `warn` | a console `warn` / `error` line is written, or the script throws |
-| `error` | a console `error` line is written, or the script throws |
-| `never` | never |
+| `always` | On every run |
+| `output` (default) | The script writes console output, returns a value, or throws |
+| `console` | The script writes console output; a thrown error alone does **not** open it |
+| `warn` | A console `warn` / `error` line is written, or the script throws |
+| `error` | A console `error` line is written, or the script throws |
+| `never` | Never |
 
 ```javascript
 // @bis-output error
@@ -93,33 +146,31 @@ return 1 + 1;
 
 ## 2. The injected APIs
 
-The names below are injected as the parameters of that async function, so they are directly usable; any SiYuan
-API not listed here is out of reach. The signatures match SiYuan's `petal` plugin API declarations and the host
+The names below are injected as the parameters of the async wrapper function, so they are directly usable; any
+SiYuan API not listed here is out of reach. Signatures match SiYuan's `petal` plugin API declarations and host
 implementation. Entries marked "desktop only" exist there only — `getActiveTab` / `getAllModels` / `getAllTabs`
-are `undefined` on mobile, and the dock helpers of 2.4 return `false` there.
+are `undefined` on mobile, and the dock helpers in §2.4 return `false` there.
 
 ### 2.1 Kernel HTTP API
 
 The three functions below are the calling convention. **The endpoint catalogue itself is not maintained here**:
-every route SiYuan serves is registered in the kernel's `kernel/api/router.go`, and the ones with a stable
-contract are documented in its `docs/API.md`. Read those for the endpoint you are about to call — the plugin
-writes the tag of the SiYuan version you are running into the addresses below, so they describe your build:
+every route SiYuan serves is registered in `kernel/api/router.go`, and stable endpoints are documented in
+`docs/API.md`. Read them for the exact path, parameters, and response body — the plugin injects the running
+SiYuan version tag into these URLs:
 
 | What you need | Where to read it |
 | --- | --- |
-| An endpoint's path, parameters and response body | `https://gcore.jsdelivr.net/gh/siyuan-note/siyuan@{{siyuan-ref}}/docs/API.md` |
-| Whether a route exists, and which method and middleware it carries | `https://gcore.jsdelivr.net/gh/siyuan-note/siyuan@{{siyuan-ref}}/kernel/api/router.go` |
+| An endpoint's path, parameters, and response body | `https://gcore.jsdelivr.net/gh/siyuan-note/siyuan@{{siyuan-ref}}/docs/API.md` |
+| Whether a route exists, its HTTP method, and middleware | `https://gcore.jsdelivr.net/gh/siyuan-note/siyuan@{{siyuan-ref}}/kernel/api/router.go` |
 
-When the jsdelivr CDN is unreachable or cannot serve the file, use the GitHub raw addresses instead: `https://raw.githubusercontent.com/siyuan-note/siyuan/{{siyuan-ref}}/` and leave the rest of the path unchanged.
-
-Fetch them with `web_fetch` for a plain read, or with `http_request` — there `action` is the HTTP method and
-`url` the address, so a plain read is `http_request(action: "get", url: "…")`.
+If the jsdelivr CDN is unreachable, use GitHub raw instead (`https://raw.githubusercontent.com/siyuan-note/siyuan/{{siyuan-ref}}/`)
+with the same trailing path. Fetch with `web_fetch` or `http_request(action: "get", url: "…")`.
 
 | Name | Signature | Notes |
 | --- | --- | --- |
-| `fetchPost` | `fetchPost(url, data?, cb?, headers?)` | Without `cb` you can `await` the kernel response, with `cb` it uses SiYuan's own callback style |
-| `fetchSyncPost` | `fetchSyncPost(url, data?, headers?)` | POST over a synchronous XHR; it still returns a promise, so `await` it like `fetchPost` |
-| `fetchGet` | `fetchGet(url, cb?)` | GET; without `cb` it is awaitable too |
+| `fetchPost` | `fetchPost(url, data?, cb?, headers?)` | Without `cb`, `await` returns the kernel response; with `cb`, uses SiYuan's callback style (`cb` runs only when `code >= 0`) |
+| `fetchSyncPost` | `fetchSyncPost(url, data?, headers?)` | POST over synchronous XHR; still returns a promise, so `await` it like `fetchPost` |
+| `fetchGet` | `fetchGet(url, cb?)` | GET; awaitable when `cb` is omitted |
 
 Responses have the shape `{code, msg, data}`, and `code === 0` means success.
 
@@ -127,15 +178,15 @@ Responses have the shape `{code, msg, data}`, and `code === 0` means success.
 
 | Name | Signature | Notes |
 | --- | --- | --- |
-| `showMessage` | `showMessage(text, timeout?, type?, id?)` | Native toast; `type` is `"info"` or `"error"`, and it returns the message id |
+| `showMessage` | `showMessage(text, timeout?, type?, id?)` | Native toast; `type` is `"info"` or `"error"`, returns the message id |
 | `hideMessage` | `hideMessage(id?)` | Hides a toast |
 | `confirm` | `confirm(title, text, onConfirm?, onCancel?)` / `confirm({title, text, confirm?, cancel?, isDelete?, mobileSheet?, …})` | Confirmation dialog; options form supports async `confirm` and mobile bottom sheet |
-| `openInputDialog` | `openInputDialog({title, value, label?, type?, mobileSheet?, awaitConfirm?, onConfirm, …})` | Asks the user for a piece of text |
+| `openInputDialog` | `openInputDialog({title, value, label?, type?, mobileSheet?, awaitConfirm?, onConfirm, …})` | Prompts the user for text input |
 | `openMobileSheetDialog` | `openMobileSheetDialog({title?, content, mobileSheet?, …})` | Opens a bottom sheet on mobile, or a normal `Dialog` on desktop |
-| `Dialog` | class | Build your own window: `new Dialog({title, width, content, beforeClose?, containerClassName?})`, then use `dialog.element` |
-| `Menu` | class | Build your own menu: `new Menu()`, `menu.addItem({...})`, `menu.open({x, y})`, or `Menu.toggle({target, build, show})` |
-| `Setting` | class | The settings-panel component (`open(name)` / `close()`) |
-| `openSetting` | `openSetting(app)` | Opens SiYuan's **Settings** (starting on the Editor tab); open **this plugin's** panel with `plugin.openSetting()` |
+| `Dialog` | class | Custom window: `new Dialog({title, width, content, beforeClose?, containerClassName?})`, then query `dialog.element` |
+| `Menu` | class | Custom menu: `new Menu()`, `menu.addItem({...})`, `menu.open({x, y})`, or `Menu.toggle({target, build, show})` |
+| `Setting` | class | Settings-panel component (`open(name)` / `close()`) |
+| `openSetting` | `openSetting(app)` | Opens SiYuan's **Settings** (Editor tab); open this plugin's settings with `plugin.openSetting()` |
 | `openEmoji` | `openEmoji({position, selectedCB?})` | Icon panel; `selectedCB(emoji)` receives the picked icon |
 | `openColorPicker` | `openColorPicker({value, title?, ownerPlugin, ownerElement, onPreview?, onPreviewEnd?})` | Built-in sRGB color picker (HEX/RGB); returns `{result, destroy()}` |
 | `openDatePicker` | `openDatePicker({type, value?, min?, max?, step?, required?, title?, locale?, ownerPlugin, ownerElement})` | Built-in date/datetime-local/time picker; returns `{result, destroy()}` |
@@ -146,8 +197,8 @@ Responses have the shape `{code, msg, data}`, and `code === 0` means success.
 
 | Name | Signature | Notes |
 | --- | --- | --- |
-| `openTab` | `openTab({app, doc?, asset?, pdf?, search?, card?, custom?, position?, …})` | Opens a document / asset / PDF / search / card / custom tab; a no-op on mobile, where `openMobileFileById` is the way to open a document |
-| `openWindow` | `openWindow({doc?, width?, height?, alwaysOnTop?, …})` | Opens a new desktop window; a no-op on mobile |
+| `openTab` | `openTab({app, doc?, asset?, pdf?, search?, card?, custom?, position?, …})` | Opens a document / asset / PDF / search / card / custom tab; no-op on mobile (use `openMobileFileById` there) |
+| `openWindow` | `openWindow({doc?, width?, height?, alwaysOnTop?, …})` | Opens a new desktop window; no-op on mobile |
 | `openMobileFileById` | `openMobileFileById(app, id, action?)` | Opens a document by block ID on mobile |
 | `getActiveEditor` | `getActiveEditor(wndActive?)` | The current editor instance |
 | `getActiveTab` | `getActiveTab(wndActive?)` | The current tab; desktop only |
@@ -161,9 +212,9 @@ Responses have the shape `{code, msg, data}`, and `code === 0` means success.
 
 | Name | Signature | Notes |
 | --- | --- | --- |
-| `toggleLeftDock` / `toggleRightDock` / `toggleBottomDock` | `toggleXxxDock(visible?)` | Shows / hides / toggles a whole dock bar; desktop only |
+| `toggleLeftDock` / `toggleRightDock` / `toggleBottomDock` | `toggleXxxDock(visible?)` | Shows / hides / toggles a dock bar; desktop only |
 | `isLeftDockVisible` / `isRightDockVisible` / `isBottomDockVisible` | `isXxxDockVisible()` | Whether that dock bar is visible; desktop only |
-| `expandDocTree` | `expandDocTree({id, isSetCurrent?})` | Expands and selects in the document tree (a notebook ID or a document ID) |
+| `expandDocTree` | `expandDocTree({id, isSetCurrent?})` | Expands and selects a notebook ID or document ID in the document tree |
 | `openDocTreeMenu` | `openDocTreeMenu({items, position?})` | Opens the native document/notebook context menu for one or more targets; resolves to `boolean` |
 
 ### 2.5 Editor, hotkeys and export
@@ -173,7 +224,7 @@ Responses have the shape `{code, msg, data}`, and `code === 0` means success.
 | `insertContent` | `insertContent({data, dataType?, editor?, range?})` | Inserts Markdown or HTML at the current or remembered selection of a visible editor; returns `{status}` |
 | `setEditorFontSize` | `setEditorFontSize(fontSize, options?)` | Sets the editor font size, returning the effective one |
 | `adjustEditorFontSize` | `adjustEditorFontSize(action, options?)` | Steps the font size up / down / back to default, returning the effective one |
-| `globalCommand` | `globalCommand(command, app, range?, openOnly?)` | Runs a global command (`globalSearch`, `fileTree`…); the supported set differs per frontend |
+| `globalCommand` | `globalCommand(command, app, range?, openOnly?)` | Runs a global command (`globalSearch`, `fileTree`…); supported set differs per frontend |
 | `adaptHotkey` | `adaptHotkey(hotkey)` | Adapts hotkey text to the current platform (`⌘` on macOS) |
 | `saveExportFile` | `saveExportFile(uri, msgId?)` | Hands a kernel export to the user to save |
 
@@ -191,14 +242,14 @@ Responses have the shape `{code, msg, data}`, and `code === 0` means success.
 | `exitSiYuan` | `exitSiYuan(setCurrentWorkspace?)` | Quits SiYuan; `setCurrentWorkspace` defaults to `true`, remembering the current workspace |
 | `lockScreen` | `lockScreen()` | Locks the screen; does nothing in read-only mode or on a publish service |
 
-Neither can be undone, so ask with `confirm` first — see 3.6.
+Neither can be undone — only use them when explicitly requested and always confirm first (§3.6).
 
 ### 2.8 Host objects, classes and constants
 
 | Name | Notes |
 | --- | --- |
-| `app` | The SiYuan app object; `openTab`, `openSetting` and friends need it |
-| `plugin` | This plugin instance — see 2.10 |
+| `app` | The SiYuan app object; `openTab`, `openSetting`, and friends need it |
+| `plugin` | This plugin instance — see §2.10 |
 | `siyuan` | `window.siyuan`: config, notebooks, current language |
 | `Lute` | The Lute parser |
 | `Constants` | SiYuan's constants (asset extensions, channel names) |
@@ -209,27 +260,26 @@ Neither can be undone, so ask with `confirm` first — see 3.6.
 
 | Name | Notes |
 | --- | --- |
-| `protyle` | The editor instance that contains this button block, `undefined` when it cannot be found |
-| `blockID` | The block ID of the button block itself; a top bar quick action has no block context, so this is an empty string |
+| `protyle` | The editor instance containing this button block; `undefined` for top bar quick actions, sidebar buttons, or when unavailable. For `buttonLink`, comes from the clicked source button. |
+| `blockID` | Block ID of the clicked button block; empty string `""` for top bar quick actions and sidebar buttons. For `buttonLink`, comes from the clicked source button. |
 | `isMobile` | Whether this is the mobile frontend |
 | `i18n` | This plugin's strings (for example `i18n.copied`) |
 
 ### 2.10 What else `plugin.` gives you
 
-- **Storage**: `plugin.saveData` / `loadData` / `removeData`, under
-  `data/storage/petal/button-in-siyuan/storage/` (since issue #25; older versions wrote straight into the
-  plugin directory and are migrated on the next read); names may contain subdirectories but cannot escape
-  with `..`.
-- **Secrets and variables**: `plugin.getSecret(name)` / `plugin.getVariable(name)` — see 3.5.
+- **Storage**: `plugin.saveData` / `loadData` / `removeData`, stored under
+  `data/storage/petal/button-in-siyuan/storage/` (legacy files at the plugin root are migrated on next read).
+  Names may include subdirectories but cannot escape with `..`. Always store an object, not a bare primitive (§3.4).
+- **Secrets and variables**: `plugin.getSecret(name)` / `plugin.getVariable(name)` — see §3.5.
 - **Settings and identity**: `plugin.openSetting()`, `plugin.name` / `displayName` / `i18n` / `app`.
 - **Events**: `plugin.eventBus.on / once / off / emit(...)`.
 - **Lookups**: `plugin.models` / `docks` / `commands` / `getOpenedTab()`.
-- **Registration methods** (`addTab` / `addDock` / `addCommand` / `addTopBar` and friends): what they register
-  lives until the plugin unloads, so a button script should not call them.
+- **Do not call registration methods** (`addTab` / `addDock` / `addCommand` / `addTopBar`, etc.): registrations
+  persist until the plugin unloads and duplicate on every click.
 
 ## 3. Examples
 
-Paste any of these into the button's inline `script` action, or into the file that a `file` action points at.
+Use any example in an inline `script` action or a `.js` file referenced by a `file` action.
 
 ### 3.1 Smallest example: return value + console
 
@@ -278,7 +328,7 @@ return "appended";
 ### 3.4 Remembering how often the button was clicked (plugin data)
 
 ```javascript
-// Store an object: the storage file has no extension, a bare number is served as text and loadData
+// Store an object: storage files have no extension, so a bare number is served as text and loadData
 // resolves with a string ("1" + 1 gives "11").
 const saved = (await plugin.loadData("click-count")) || {};
 const next = (Number(saved.count) || 0) + 1;
@@ -289,9 +339,9 @@ return next;
 
 ### 3.5 Reading a SiYuan secret or variable
 
-Secrets and variables are readable from a script; a name that is not configured, or a non-administrator role,
-gives an empty string. SiYuan stores secrets encrypted, but the frontend receives them as plain text, and the
-per-secret allow-list only limits the kernel's own HTTP requests.
+Secrets and variables are readable from a script; an unconfigured name or a non-administrator role returns `""`.
+SiYuan stores secrets encrypted on disk, but the frontend receives plain text, and a secret's host allow-list only
+restricts kernel-issued HTTP requests.
 
 ```javascript
 const token = plugin.getSecret("api_token");
@@ -313,10 +363,9 @@ return "waiting for confirmation";
 
 ### 3.7 Building a window
 
-A toast cannot carry a question and the result window is not an input: when a click needs more than a message,
-build the window yourself out of SiYuan's own classes. `new Dialog({…})` returns an object whose `element` is
-the dialog's DOM; close it with `dialog.destroy()`, and give your nodes `data-bis` attributes so the lookups
-never collide with SiYuan's own `data-type` dispatch.
+When a click needs user input before acting, build a window with `new Dialog({…})`. Close it with
+`dialog.destroy()`, and mark your elements with `data-bis` so queries never collide with SiYuan's own `data-type`
+event dispatch.
 
 ```javascript
 const dialog = new Dialog({
@@ -362,27 +411,31 @@ field("confirm").addEventListener("click", async () => {
 });
 ```
 
-The click handler returns before the user has answered: the script's own "result" is the window, not a value.
-This is the one case where a button legitimately leaves something on screen every time it is clicked; the
-result-window rule does not apply to it.
+The script returns before the user answers because the window itself is the click's result; `@bis-output` does not
+affect custom dialogs.
 
-## 4. Caveats
+## 4. Caveats and verification
 
-- **Keep writes idempotent**: the script runs on every click, so appending or creating should be guarded by a
-  timestamp or a check.
-- **`exitSiYuan` / `lockScreen` cannot be undone**: `confirm` first; `lockScreen` does nothing in read-only mode
-  or on a publish service.
-- **Result window**: with the default `output` mode it opens when there is console output, a return value or an
-  error; the modes in 1.1 (`@bis-output`) change that per script — `console`, for example, ignores a thrown error.
-- **Two ways to call `fetchPost`**: `await fetchPost(url, data)` resolves with the response; `fetchPost(url, data, cb)`
-  uses the callback, which only fires when `code >= 0`.
-- **Read-only state**: write APIs are rejected in publish mode and read-only documents (`code` is not 0); check
-  `window.siyuan.config.readonly` first.
-- **Cross-origin**: on desktop with a local kernel `fetch("https://…")` works directly; with a remote kernel the
-  usual same-origin rules apply.
-- **Mobile**: `openTab` and `openWindow` are no-ops; `getActiveTab` / `getAllModels` / `getAllTabs` are
-  `undefined`, and the dock helpers of 2.4 return `false`.
-- **Plugin storage**: `plugin.loadData` may resolve with a string instead of an object — see 3.4.
-- **Destructive calls**: `/api/block/deleteBlock`, `/api/filetree/removeDoc` and friends cannot be undone.
-- **Debugging**: every `console` line also reaches the SiYuan console. Add a `debugger` statement when you need
-  DevTools itself.
+- **Keep writes idempotent**: scripts execute on every click; guard appends/creates with a check or timestamp, and
+  remind the user to back up before running scripts that create or delete notes.
+- **Destructive and irreversible calls**: `/api/block/deleteBlock` and `/api/filetree/removeDoc` cannot be undone;
+  guard them with `@bis-confirm-danger` or `confirm(...)`. Only use `exitSiYuan()` / `lockScreen()` when
+  explicitly asked, and always wrap them in `confirm(...)` (`lockScreen` does nothing in read-only mode or on a
+  publish service).
+- **Output channel hygiene**: decide between result window, `showMessage`, and `new Dialog` per button (§1.2) —
+  do not leave debug `console.log` or `return` statements on a permanent button meant to only show a toast. Remember
+  that `@bis-output console` and `never` suppress the result window even on thrown errors.
+- **Script file verification**: for `file` actions, confirm the path starts with `data/assets/` or
+  `data/storage/petal/button-in-siyuan/scripts/` (or `https://`), ends in `.js`, and is actually readable.
+- **Plugin storage**: always pass an object to `plugin.saveData(...)` (e.g. `{count: n}`), never a bare number or
+  string — storage files have no extension and primitives come back as strings from `plugin.loadData` (§3.4).
+- **`fetchPost` calling styles**: `await fetchPost(url, data)` always resolves with `{code, msg, data}`; the
+  callback form `fetchPost(url, data, cb)` only invokes `cb` when `code >= 0`.
+- **Read-only / locked state**: write endpoints fail with `code !== 0` in read-only mode, publish services, or
+  locked documents; declare `// @bis-readonly deny` or check `window.siyuan.config.readonly`.
+- **Cross-origin**: desktop with a local kernel allows direct `fetch("https://…")`; remote kernels enforce browser
+  same-origin rules.
+- **Mobile differences**: `openTab` and `openWindow` are no-ops; `getActiveTab` / `getAllModels` / `getAllTabs`
+  are `undefined`; dock helpers (§2.4) return `false`.
+- **Debugging**: every `console` call is forwarded to SiYuan's console as well as captured for the result window.
+  Add a `debugger` statement when you need DevTools breakpoints.
