@@ -215,6 +215,7 @@ const runScriptFile = async (context: IContext, options: {
     blockID: string;
     blockElement?: HTMLElement;
     path: string;
+    runKey?: string;
 }) => {
     log.info("running the JavaScript file action", {
         blockID: options.blockID,
@@ -233,6 +234,7 @@ const runScriptFile = async (context: IContext, options: {
         blockID: options.blockID,
         blockElement: options.blockElement,
         code,
+        ...(options.runKey ? {runKey: options.runKey} : {}),
     });
 };
 
@@ -274,6 +276,7 @@ const runButtonLink = async (context: IContext, options: {
         blockElement: options.blockElement,
         config: result.config,
         event: options.event,
+        selfRef: options.selfRef,
     });
 };
 
@@ -315,11 +318,16 @@ export const runAction = (context: IContext, options: {
         void runAgentPrompt(context, {text: action.prompt, autoSend: action.autoSend, newChat: action.newChat});
         return;
     }
+    const runKey = !options.blockID && options.selfRef
+        ? `${options.selfRef.targetType}:${options.selfRef.target}`
+        : undefined;
     if (action.type === "file") {
+        const fileRunKey = runKey || (!options.blockID ? `file:${action.file}` : undefined);
         void runScriptFile(context, {
             blockID: options.blockID,
             blockElement: options.blockElement,
             path: action.file,
+            ...(fileRunKey ? {runKey: fileRunKey} : {}),
         });
         return;
     }
@@ -327,6 +335,7 @@ export const runAction = (context: IContext, options: {
         blockID: options.blockID,
         blockElement: options.blockElement,
         code: action.script,
+        ...(runKey ? {runKey} : {}),
     });
 };
 

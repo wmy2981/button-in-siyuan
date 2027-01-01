@@ -1,5 +1,5 @@
 import {describe, expect, it, vi} from "vitest";
-import {confirmDanger} from "../src/ui/confirmDanger";
+import {confirmAction, confirmDanger} from "../src/ui/confirmDanger";
 import {Dialog} from "./mocks/siyuan";
 import {makeContext} from "./helpers";
 
@@ -56,5 +56,25 @@ describe("confirmDanger", () => {
     it("uses the mobile width", () => {
         open("the tip", makeContext({isMobile: true}));
         expect(Dialog.instances.at(-1)?.options.width).toBe("92vw");
+    });
+});
+
+describe("confirmAction", () => {
+    it("uses the primary text button when danger is false and resolves true on confirm", async () => {
+        const promise = confirmAction(makeContext(), {title: "run", tip: "sure?", confirm: "Run"});
+        const dialog = Dialog.instances.at(-1);
+        const confirmButton = dialog?.element.querySelector<HTMLElement>('[data-bis="confirm"]');
+        expect(confirmButton?.classList.contains("b3-button--text")).toBe(true);
+        expect(confirmButton?.classList.contains("b3-button--remove")).toBe(false);
+        confirmButton?.click();
+        await expect(promise).resolves.toBe(true);
+    });
+
+    it("resolves false when closed externally without clicking confirm", async () => {
+        const promise = confirmAction(makeContext(), {title: "run", tip: "sure?", confirm: "Run", danger: true});
+        const dialog = Dialog.instances.at(-1);
+        expect(dialog?.element.querySelector('[data-bis="confirm"]')?.classList.contains("b3-button--remove")).toBe(true);
+        dialog?.destroy();
+        await expect(promise).resolves.toBe(false);
     });
 });

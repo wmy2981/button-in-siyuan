@@ -1,4 +1,5 @@
 import {fetchSyncPost} from "siyuan";
+import type {APIFormData, PutFileRequestInput} from "siyuan";
 import {createLogger} from "../core/logger";
 import {
     ASSET_SCRIPT_DIR,
@@ -143,7 +144,7 @@ export const writeWorkspaceFile = async (path: string, content: string) => {
     const workspacePath = requireScriptPath(path);
     const fileName = workspacePath.substring(workspacePath.lastIndexOf("/") + 1);
     // /api/file/putFile 是 multipart/form-data：path 决定写到哪里，file 是内容（isDir 用字符串）
-    const form = new FormData();
+    const form = new FormData() as APIFormData<PutFileRequestInput>;
     form.append("path", workspacePath);
     form.append("isDir", "false");
     form.append("file", new File([content], fileName, {type: "text/javascript"}));

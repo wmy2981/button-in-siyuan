@@ -111,6 +111,19 @@ export type II18n = {
     docsLoad: string;
     scriptOutput: string;
     scriptUnavailable: string;
+    /** 脚本声明门禁、确认与执行控制（issue #37） */
+    scriptVersionUnsupported: string;
+    scriptPluginVersionUnsupported: string;
+    scriptReadonlyBlocked: string;
+    scriptDocRequired: string;
+    scriptBlockRequired: string;
+    scriptMissingPlugins: string;
+    scriptConfirmTitle: string;
+    scriptConfirmTip: string;
+    scriptConfirmAction: string;
+    scriptAlreadyRunning: string;
+    scriptCooldownActive: string;
+    scriptTimedOut: string;
     returnValue: string;
     errorValue: string;
     noOutput: string;

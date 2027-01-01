@@ -164,6 +164,7 @@ export const openButtonBlockEditor = (context: IContext, options: IButtonEditorO
     const deleteTip = options.deleteTip || (options.onDelete ? i18n.deleteTopBarButtonTip : i18n.deleteButtonBlockTip);
     const deleteFailed = options.deleteFailed || (options.onDelete ? i18n.deleteTopBarButtonFailed : i18n.deleteButtonBlockFailed);
     const discardTip = options.discardTip || (quickAction ? i18n.topBarDiscardChangesTip : undefined);
+    const runLabel = context.isMobile ? i18n.runButtonBlock : `${i18n.runButtonBlock} (F5)`;
     // 运行脚本时把块元素交给作用域，脚本里的 protyle 才能拿到当前编辑器；块不在当前窗口时为空
     const blockElement = blockID
         ? document.querySelector<HTMLElement>(`[data-type="NodeCustomBlock"][data-node-id="${blockID}"]`) || undefined
@@ -338,7 +339,7 @@ export const openButtonBlockEditor = (context: IContext, options: IButtonEditorO
     <div class="fn__flex bis-action-start">
         <button type="button" class="b3-button b3-button--remove b3-button--icon b3-tooltips b3-tooltips__n${options.deletable === false ? " fn__none" : ""}" data-bis="delete" aria-label="${deleteTitle}"><svg><use xlink:href="#iconTrashcan"></use></svg></button>
         <div class="fn__space"></div>
-        <button type="button" class="b3-button b3-button--outline b3-button--icon b3-tooltips b3-tooltips__n" data-bis="run" aria-label="${i18n.runButtonBlock}"><svg><use xlink:href="#iconCirclePlay"></use></svg></button>
+        <button type="button" class="b3-button b3-button--outline b3-button--icon b3-tooltips b3-tooltips__n" data-bis="run" aria-label="${runLabel}"><svg><use xlink:href="#iconCirclePlay"></use></svg></button>
     </div>
     <button class="b3-button b3-button--cancel" data-bis="cancel">${i18n.cancel}</button>
     <div class="fn__space"></div>
@@ -1044,8 +1045,12 @@ export const openButtonBlockEditor = (context: IContext, options: IButtonEditorO
         saved = true;
         dialog.destroy();
     });
-    // 运行：拿表单当前值走与点击按钮块完全相同的 runAction，不用先保存就能试
-    field<HTMLButtonElement>("run").addEventListener("click", () => {
+    // 运行：拿表单当前值走与点击按钮块完全相同的 runAction，不用先保存就能试；桌面端按 F5 同样触发
+    const runButton = field<HTMLButtonElement>("run");
+    const runCurrent = () => {
+        if (runButton.disabled) {
+            return;
+        }
         const running = currentConfig();
         log.info("running the button from the editor", {
             blockID: blockID || "topbar",
@@ -1062,6 +1067,27 @@ export const openButtonBlockEditor = (context: IContext, options: IButtonEditorO
                 ...(selfRef && running.action?.type === "buttonLink" ? {selfRef} : {}),
             });
         }
+    };
+    runButton.addEventListener("click", runCurrent);
+    // 挂在 dialog.element 上：子窗口（输出、文档、确认框等）是兄弟节点，不会误触发底层编辑窗口；
+    // 冒泡阶段阻止默认与传播，避免浏览器刷新页面或宿主全局刷新快捷键同时生效
+    dialog.element.addEventListener("keydown", (event) => {
+        if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.repeat) {
+            return;
+        }
+        if (event.key !== "F5" || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) {
+            return;
+        }
+        if (disposed || dialog.element.dataset.dialogClosing === "true") {
+            return;
+        }
+        const dialogs = window.siyuan?.dialogs;
+        if (Array.isArray(dialogs) && dialogs.length > 0 && dialogs[dialogs.length - 1] !== dialog) {
+            return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        runCurrent();
     });
     // 删除：二次确认后走内核接口，块从文档里移除
     field<HTMLButtonElement>("delete").addEventListener("click", () => {

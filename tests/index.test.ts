@@ -374,13 +374,27 @@ describe("settings panel", () => {
         await vi.waitFor(() => expect(showMessage).toHaveBeenCalledWith("downloadSkillFailed"));
     });
 
-    it("opens the button manager from the panel", async () => {
+    it("opens the button manager from the panel and closes settings via Setting.close() on locate", async () => {
         const plugin = makePlugin();
         plugin.onload();
         await waitForSettings(plugin);
-        const setting = Setting.instances.at(-1);
-        (setting?.items[7].createActionElement() as HTMLButtonElement).click();
-        expect(Dialog.instances.at(-1)?.options.title).toBe("manageButtonBlocks");
+        const setting = Setting.instances.at(-1)!;
+        fetchSyncPost.mockResolvedValue({
+            code: 0,
+            data: [{
+                id: "20240101000000-abcdefg",
+                box: "box1",
+                hpath: "/Doc",
+                content: serializeButtonConfig({text: "Go", icon: ""}),
+            }],
+        });
+        (setting.items[7].createActionElement() as HTMLButtonElement).click();
+        const managerDialog = Dialog.instances.at(-1)!;
+        expect(managerDialog.options.title).toBe("manageButtonBlocks");
+        await vi.waitFor(() => expect(managerDialog.element.querySelector(".bis-manager__row")).not.toBeNull());
+        managerDialog.element.querySelector<HTMLElement>(".bis-manager__row")?.click();
+        managerDialog.element.querySelectorAll<HTMLElement>(".bis-manager__actions button")[1].click();
+        expect(setting.close).toHaveBeenCalledTimes(1);
     });
 
     it("keeps the host focus behaviour on desktop", async () => {

@@ -134,6 +134,13 @@ describe("saveSettings", () => {
         plugin.saveData.mockRejectedValue(new Error("read-only"));
         await expect(saveSettings(plugin, DEFAULT_SETTINGS)).rejects.toThrow("read-only");
     });
+
+    it("reports a failed write when saveData returns a non-zero kernel code", async () => {
+        const plugin = makePlugin();
+        plugin.saveData.mockResolvedValue({code: -1, msg: "write failed"});
+        await expect(saveSettings(plugin, DEFAULT_SETTINGS)).resolves.toBe(false);
+        expect(plugin.loadData).not.toHaveBeenCalled();
+    });
 });
 
 describe("removeSettings", () => {
@@ -149,6 +156,14 @@ describe("removeSettings", () => {
         const plugin = makePlugin();
         plugin.removeData.mockResolvedValue({code: 404, msg: "not found"});
         await expect(removeSettings(plugin)).resolves.toBeUndefined();
+    });
+
+    it("treats a rejected 404 from SiYuan 3.9+ as success without warning", async () => {
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+        const plugin = makePlugin();
+        plugin.removeData.mockRejectedValue({code: 404, msg: "not found", data: null});
+        await expect(removeSettings(plugin)).resolves.toBeUndefined();
+        expect(warn).not.toHaveBeenCalled();
     });
 
     it("does not throw on an unexpected kernel error", async () => {

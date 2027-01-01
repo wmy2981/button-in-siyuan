@@ -30,17 +30,21 @@ const emitToPlugins = <K extends TEventBus>(context: IContext, type: K, detail: 
     return true;
 };
 
+/** 去掉锚点/媒体片段（`#t=10` 等），与宿主 `getAssetPathWithoutFragment` 一致。 */
+const getAssetPathWithoutFragment = (path: string) => path.split("#", 1)[0];
+
 /** 取资源扩展名：去掉查询串与锚点后的小写后缀。 */
 const getAssetExtension = (path: string) => {
-    const clean = path.split("#", 1)[0].split("?", 1)[0];
+    const clean = getAssetPathWithoutFragment(path).split("?", 1)[0];
     const index = clean.lastIndexOf(".");
     return index === -1 ? "" : clean.substring(index).toLowerCase();
 };
 
 /** 地址里的查询串（不含锚点）。 */
-const getAssetQuery = (path: string) => path.split("#", 1)[0].split("?", 2)[1] || "";
+const getAssetQuery = (path: string) => getAssetPathWithoutFragment(path).split("?", 2)[1] || "";
 
-const HEIF_EXTENSIONS = [".heic", ".heif"];
+/** 仅内核转码后的库内资源才能在浏览器里渲染的图片格式（与宿主 `isBrowserRenderableImagePath` 一致）。 */
+const KERNEL_RENDERED_IMAGE_EXTENSIONS = [".heic", ".heif", ".tif", ".tiff"];
 
 /** 桌面端（含桌面端新窗口）才有本地文件系统与 Electron；浏览器前端、移动端没有。 */
 const hasLocalFileSystem = () => {
@@ -56,8 +60,31 @@ const isMobileFrontend = () => {
 
 const isWindows = () => getBackend() === "windows";
 
+/** `file:` 协议判定（大小写不敏感），与宿主 `app/src/util/pathName.ts` 的 `isFileURL` 一致。 */
+const isFileURL = (link: string) => /^file:/i.test(link.trim());
+
 /**
- * 本地路径判定，与宿主 `app/src/util/pathName.ts` 的 isLocalPath 一致：`assets/…`、`file://…`、
+ * 网络共享文件路径判定（UNC `\\server\share`、`//server/share` 或带主机名的 `file://host/...`），
+ * 与宿主 `app/src/util/pathName.ts` 的 `isNetworkFilePath` 一致；桌面端禁止交给系统壳打开。
+ */
+const isNetworkFilePath = (link: string) => {
+    const address = link.trim();
+    if (/^[\\/]{2}/.test(address)) {
+        return true;
+    }
+    if (!isFileURL(address)) {
+        return false;
+    }
+    try {
+        const url = new URL(address);
+        return Boolean(url.hostname) || /^[\\/]{2}/.test(decodeURIComponent(url.pathname));
+    } catch {
+        return true;
+    }
+};
+
+/**
+ * 本地路径判定，与宿主 `app/src/util/pathName.ts` 的 isLocalPath 一致：`assets/…`、`file:…`、
  * Windows 网络共享（`\\…`）、盘符（`C:…`）与 Unix 绝对路径（`/…`）都算本地。
  */
 const isLocalPath = (link: string) => {
@@ -65,7 +92,7 @@ const isLocalPath = (link: string) => {
     if (!value) {
         return false;
     }
-    if (value.startsWith("assets/") || value.startsWith("file://") || value.startsWith("\\\\")) {
+    if (value.startsWith("assets/") || isFileURL(value) || value.startsWith("\\\\")) {
         return true;
     }
     if (isWindows()) {
@@ -76,21 +103,26 @@ const isLocalPath = (link: string) => {
 
 /**
  * 判断资源能否交给思源的资源页签渲染，条件与宿主的 `editor/openLink.ts` 一致：扩展名在
- * `Constants.SIYUAN_ASSETS_EXTS` 里、HEIF 不带 `download=true`（宿主的 isBrowserRenderableImagePath）、
- * PDF 必须是库内资源、本地路径不能是 `assets/` 与 `file://` 之外的东西。不满足时 openTab 会让宿主的
- * newTab 返回 undefined，`wnd.addTab(undefined)` 直接把页签布局搞坏（思源整窗报错），所以必须先判断。
+ * `Constants.SIYUAN_ASSETS_EXTS` 里、HEIF/TIFF 必须是库内 `assets/` 且不带 `download=true`
+ * （宿主的 `isBrowserRenderableImagePath`）、PDF 必须是库内资源、本地路径不能是 `assets/` 与 `file:`
+ * 之外的东西。不满足时 openTab 会让宿主的 newTab 返回 undefined，`wnd.addTab(undefined)` 直接把页签布局
+ * 搞坏（思源整窗报错），所以必须先判断。
  */
 const isPreviewableAsset = (path: string) => {
-    if (isLocalPath(path) && !path.startsWith("assets/") && !path.startsWith("file://")) {
+    if (isLocalPath(path) && !path.startsWith("assets/") && !isFileURL(path)) {
         return false;
     }
     const extension = getAssetExtension(path);
     if (!Constants.SIYUAN_ASSETS_EXTS.includes(extension)) {
         return false;
     }
-    if (HEIF_EXTENSIONS.includes(extension) &&
-        new URLSearchParams(getAssetQuery(path)).getAll("download").some((value) => value.toLowerCase() === "true")) {
-        return false;
+    if (KERNEL_RENDERED_IMAGE_EXTENSIONS.includes(extension)) {
+        if (!path.startsWith("assets/")) {
+            return false;
+        }
+        if (new URLSearchParams(getAssetQuery(path)).getAll("download").some((value) => value.toLowerCase() === "true")) {
+            return false;
+        }
     }
     return extension !== ".pdf" || path.startsWith("assets/");
 };
@@ -145,8 +177,8 @@ export const resolvePdfAssetLink = (address: string): {linkAddress: string; pdfP
 };
 
 /**
- * 交给系统：与宿主的 `useShell` 一致，走 Electron 的 `shell.openPath` / `shell.showItemInFolder`。
- * 之前这里用 window.open 打开资源地址，结果被浏览器类插件接管，非图片类资源在浏览器里也打不开。
+ * 交给系统：与宿主的 `useShell`（`app/src/util/pathName.ts`）一致，走 Electron 的 `shell.openPath` /
+ * `shell.showItemInFolder`；`openPath` 在文档带有外观标记时一并透传 `themeMode` / `compact`。
  */
 const useShell = (context: IContext, type: "app" | "folder", filePath: string) => {
     const ipcRenderer = getIpcRenderer();
@@ -156,21 +188,36 @@ const useShell = (context: IContext, type: "app" | "folder", filePath: string) =
         return;
     }
     log.info("handing the file to the system", {type, filePath});
-    ipcRenderer.send(Constants.SIYUAN_CMD, {cmd: type === "folder" ? "showItemInFolder" : "openPath", filePath});
+    const cmd = type === "folder" ? "showItemInFolder" : "openPath";
+    const dataset = document.documentElement?.dataset;
+    const appearance = cmd === "openPath" && (dataset?.themeMode || dataset?.uiDensity)
+        ? {
+            ...(dataset.themeMode ? {themeMode: dataset.themeMode} : {}),
+            ...(dataset.uiDensity ? {compact: dataset.uiDensity === "compact"} : {}),
+        }
+        : {};
+    ipcRenderer.send(Constants.SIYUAN_CMD, {cmd, filePath, ...appearance});
 };
 
 /**
- * 用系统默认程序打开资源、或在文件管理器里定位它，步骤与宿主的 `openBy` 一致：
- * `assets/…` 先向内核要绝对路径，`file://` 与绝对路径则按宿主的方式去掉协议前缀（Windows 下把 / 换成 \）。
+ * 用系统默认程序打开资源、或在文件管理器里定位它，步骤与宿主的 `openBy`（`app/src/editor/util.ts`）一致：
+ * 拦截网络共享路径；`assets/…` 先去掉片段与 PDF 页码查询再向内核要绝对路径，
+ * `file:` 与绝对路径则按宿主的方式去掉协议前缀（Windows 下把 / 换成 \）。
  */
 const openBySystem = (context: IContext, address: string, type: "app" | "folder") => {
-    if (!address.startsWith("assets/")) {
-        useShell(context, type, isWindows()
-            ? address.replace("file:///", "").replace("file://\\", "").replace("file://", "").replace(/\//g, "\\")
-            : address.replace("file://", ""));
+    if (isNetworkFilePath(address)) {
+        log.warn("blocked opening a network file path through the host shell", {address, type});
         return;
     }
-    fetchPost("/api/asset/resolveAssetPath", {path: address}, (response) => {
+    if (!address.startsWith("assets/")) {
+        useShell(context, type, isWindows()
+            ? address.replace(/^file:\/\/\//i, "").replace(/^file:\/\/\\/i, "").replace(/^file:\/\//i, "").replace(/\//g, "\\")
+            : address.replace(/^file:\/\//i, ""));
+        return;
+    }
+    // 内核按文件名解析资源，需先去掉 `#t=` 等片段及 `.pdf?page=` 查询串（保留 `?box=` 加密笔记本定位参数）
+    const resolvePath = getAssetPathWithoutFragment(address).replace(/\.pdf\?page=\d+$/i, ".pdf");
+    fetchPost("/api/asset/resolveAssetPath", {path: resolvePath}, (response) => {
         const filePath = typeof response.data === "string" ? response.data : "";
         if (response.code !== 0 || !filePath) {
             log.error("failed to resolve the asset path, cannot hand the asset to the system", {
@@ -242,6 +289,10 @@ const openLocalAsset = (context: IContext, address: string, event?: MouseEvent) 
     if (mobile) {
         log.info("handing the local asset to the host mobile logic", {address: linkAddress});
         platformUtils.openByMobile(linkAddress);
+        return;
+    }
+    if (isNetworkFilePath(linkAddress)) {
+        log.warn("blocked opening a network file path", {address: linkAddress});
         return;
     }
     switch (action) {

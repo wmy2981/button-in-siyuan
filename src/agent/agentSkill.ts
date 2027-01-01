@@ -3,6 +3,7 @@ import type {APIFormData, PutFileRequestInput} from "siyuan";
 import scriptSource from "../../docs/javascript.md";
 import skillSource from "../../docs/skill.md";
 import {createLogger} from "../core/logger";
+import {readPluginVersion} from "../core/pluginVersion";
 import {fillSiyuanRef, resolveSiyuanRef} from "../core/siyuanRef";
 import {collectIconNames} from "../ui/dialogs/icon";
 
@@ -93,31 +94,6 @@ interface ISkillFile {
     name: string;
     content: string;
 }
-
-/**
- * 插件版本：现读安装目录里的清单文件，不写在代码里。
- *
- * 插件装在 `data/plugins/<插件名>/`（内核 `loadCode` 拼的是 `DataDir/plugins/<petal.Name>`，
- * 见 kernel/model/plugin.go），清单就在包根；读不到时返回 undefined，正文里就不写这一段。
- */
-const readPluginVersion = async (pluginName: string) => {
-    try {
-        const response = await fetch("/api/file/getFile", {
-            method: "POST",
-            body: JSON.stringify({path: `data/plugins/${pluginName}/plugin.json`}),
-        });
-        // 出错时是 HTTP 202 + JSON 信封，成功时是裸字节（同 src/script/scriptFile.ts 里的说明）
-        if (response.status === 202 || !response.ok) {
-            log.warn("cannot read the plugin manifest", {status: response.status});
-            return;
-        }
-        const manifest = JSON.parse(await response.text()) as {version?: unknown};
-        return typeof manifest.version === "string" ? manifest.version : undefined;
-    } catch (error) {
-        log.warn("cannot read the plugin manifest", {error});
-        return;
-    }
-};
 
 /**
  * 把版本写进技能正文的 frontmatter（`metadata.skill_version: "<插件版本>"`）。
@@ -288,7 +264,7 @@ export const buildIconsDoc = (icons: readonly string[] = collectIconNames(), ref
 };
 
 const buildManifest = async (pluginName: string, ref: string) =>
-    withVersion(fillSiyuanRef(skillSource, ref), await readPluginVersion(pluginName));
+    withVersion(fillSiyuanRef(skillSource, ref), await readPluginVersion(pluginName, {fresh: true}));
 
 /**
  * 一份技能的三个文件：正文 + 两份参考文档。

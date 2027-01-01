@@ -15,6 +15,23 @@ const log = createLogger("scriptStorage");
 /** 插件自己的文件，不能被脚本的存储代理挪走或删掉。 */
 const RESERVED_NAMES = new Set(["settings"]);
 
+/** 思源 3.9.0+ `removeData` 在文件不存在时会直接 reject `{code: 404, ...}`，不应当作错误告警。 */
+const isNotFoundError = (error: unknown) =>
+    typeof error === "object" && error !== null && (error as {code?: unknown}).code === 404;
+
+/** 含路径穿越段或清理后无有效文件名时不做前缀改写，直接交给宿主 400 校验拒绝。 */
+const shouldBypassRedirect = (name: unknown): boolean => {
+    if (typeof name !== "string") {
+        return true;
+    }
+    const trimmed = name.trim();
+    if (!trimmed || RESERVED_NAMES.has(trimmed)) {
+        return true;
+    }
+    const segments = trimmed.replace(/\\/g, "/").split("/").filter(Boolean);
+    return segments.length === 0 || segments.some((segment) => segment === "." || segment === "..");
+};
+
 const dataNameOf = (name: string) => {
     let value = name.trim().replace(/^\/+/, "");
     // 允许脚本直接写完整前缀（照文档抄路径时不会变成 storage/storage/…）
@@ -41,7 +58,7 @@ export const createScriptPlugin = (plugin: Plugin): Plugin => new Proxy(plugin, 
     get(target, property, receiver) {
         if (property === "loadData") {
             return async (name: string) => {
-                if (typeof name !== "string" || !name.trim() || RESERVED_NAMES.has(name)) {
+                if (shouldBypassRedirect(name)) {
                     return target.loadData(name);
                 }
                 const next = dataNameOf(name);
@@ -58,37 +75,58 @@ export const createScriptPlugin = (plugin: Plugin): Plugin => new Proxy(plugin, 
                     await target.saveData(next, legacy);
                     await target.removeData(name);
                 } catch (error) {
-                    // 只读模式或写失败：这次仍然把旧值给脚本，下次再试
-                    log.warn("cannot migrate the script data file", {name, error});
+                    if (!isNotFoundError(error)) {
+                        // 只读模式或写失败：这次仍然把旧值给脚本，下次再试
+                        log.warn("cannot migrate the script data file", {name, error});
+                    }
                 }
                 return legacy;
             };
         }
         if (property === "saveData") {
             return async (name: string, content: unknown) => {
-                if (typeof name !== "string" || !name.trim() || RESERVED_NAMES.has(name)) {
+                if (shouldBypassRedirect(name)) {
                     return target.saveData(name, content);
                 }
                 const result = await target.saveData(dataNameOf(name), content);
-                // 旧位置有同名文件就清掉；失败不影响这次保存，旧值也已经被新值覆盖
+                // 旧位置有同名文件就清掉；3.9.0+ 旧文件不存在会 reject 404，按正常忽略
                 try {
                     await target.removeData(name);
                 } catch (error) {
-                    log.warn("cannot remove the legacy script data file", {name, error});
+                    if (!isNotFoundError(error)) {
+                        log.warn("cannot remove the legacy script data file", {name, error});
+                    }
                 }
                 return result;
             };
         }
         if (property === "removeData") {
             return async (name: string) => {
-                if (typeof name !== "string" || !name.trim() || RESERVED_NAMES.has(name)) {
+                if (shouldBypassRedirect(name)) {
                     return target.removeData(name);
                 }
-                const result = await target.removeData(dataNameOf(name));
+                let result: Awaited<ReturnType<Plugin["removeData"]>> | undefined;
+                let primaryError: unknown;
                 try {
-                    await target.removeData(name);
+                    result = await target.removeData(dataNameOf(name));
                 } catch (error) {
-                    log.warn("cannot remove the legacy script data file", {name, error});
+                    if (!isNotFoundError(error)) {
+                        throw error;
+                    }
+                    primaryError = error;
+                }
+                try {
+                    const legacyResult = await target.removeData(name);
+                    if (primaryError !== undefined) {
+                        return legacyResult;
+                    }
+                } catch (error) {
+                    if (!isNotFoundError(error)) {
+                        log.warn("cannot remove the legacy script data file", {name, error});
+                    }
+                }
+                if (primaryError !== undefined) {
+                    throw primaryError;
                 }
                 return result;
             };
